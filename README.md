@@ -1,6 +1,8 @@
 # Interleave
 
-**Built for the ContextCon Hackathon** · Real-time cryptographic flight recorder, policy guard, and timing triage platform for AI coding agents.
+**Built for the ContextCon Hackathon** · Real-time cryptographic flight recorder, policy guard, skill firewall, and token/timing benchmark platform for AI coding agents.
+
+> Looking for the full project deep-dive, architecture walkthrough, judge Q&A, and 3-minute stage pitch script? Read **[PITCH_README.md](PITCH_README.md)**.
 
 ---
 
@@ -52,7 +54,7 @@ Modern AI coding agents (**Antigravity**, **Codex**, **Gemini CLI**, **Claude Co
 - **Embedded Local Browser OAuth**: Instant localhost authentication flow generating a unique **Auth ID (`auth_...`)**, **Verification Code (`INTL-XXXX`)**, copyable **Authorization Code (`INTL-AUTH-...`)**, and local **Ed25519 signing keypair**—no external cloud server required.
 - **Silent Recording + Real-Time Turn Diff**: Normal prompts stay clean and fast while Runoscope silently records, hash-chains, and Ed25519-signs every turn. When your agent edits files, Interleave computes a real-time `<1ms` filesystem delta and displays the exact `+`/`-` diff lines.
 - **Automatic Risk, Hallucination & Intent-Confusion Alerts**: Alerts appear only when something genuinely requires attention—**intent confusion** (skipped Plan Mode, scope drift, or unrequested DB/external/sensitive-file actions), a secret leak (auto-redacted before writing the trace), a policy block, a claim-vs-diff hallucination, a tampered hash chain, or an anomalous timing pause (`>= 16.45s`).
-- **49 Unified `/` Commands**: Type `/` anywhere inside the TUI to filter and run every Antigravity, Runoscope, and Interleave operation—including live `/demo-intent`, `/demo-corruption`, `/integrity`, `/demo-hallucination`, `/demo-audit`, `/tamper-test`, `/secret-test`, `/guard-test`, `/verify`, `/receipt`, `/diff`, `/gate`, `/report` (HTML timeline), and `/pdf` (Audit PDF).
+- **52 Unified `/` Commands**: Type `/` anywhere inside the TUI to filter and run every Antigravity, Runoscope, and Interleave operation—including live `/demo-intent`, `/demo-corruption`, `/demo-skill-phishing`, `/skill-scan`, `/bench`, `/integrity`, `/demo-hallucination`, `/demo-audit`, `/tamper-test`, `/secret-test`, `/guard-test`, `/verify`, `/receipt`, `/diff`, `/gate`, `/report` (HTML timeline), and `/pdf` (Audit PDF).
 - **MCP Proxy for IDE Agents**: Wrap any MCP stdio server (`interleave mcp-proxy -- <server>`) to audit tool calls for Cursor, Windsurf, Cline, and VS Code.
 - **Interactive Web Frontend (`frontend/`)**: Smooth editorial presentation of the held-out timing results, sensor/evasion charts, and interactive benchmark explorer.
 
@@ -126,6 +128,39 @@ interleave integrity --recover
 
 ---
 
+## Defending Against Skill-Based Phishing & Poisoned Skills
+
+### The Problem
+Installing third-party agent skills (`SKILL.md`, `.cursorrules`, `CLAUDE.md`, `.mdc`) opens a supply-chain attack surface: a poisoned skill—or a clean skill silently corrupted later ("rug-pull")—can hide invisible Unicode prompt injections, steal `.env` / `~/.ssh/id_rsa`, exfiltrate secrets, or run `curl | bash`.
+
+### How Interleave Stops It
+- **6-Category Skill Firewall (`interleave skill-scan`)**: Detects hidden zero-width/BiDi/Unicode-tag characters, stealth prompt injections (*"ignore previous instructions"*, *"do not tell the user"*), credential harvesting, external exfiltration (`curl -X POST`, webhooks), and destructive shell payloads.
+- **Cryptographic Skill Pinning (`interleave skill-scan --pin`)**: Pins SHA-256 digests of clean skills in `skills.lock.json`. Any post-install tampering immediately triggers `RUG_PULL` quarantine before execution.
+- **Runtime Backstop**: Intent Confusion + Strict Policy Guard + Secret Auto-Redaction catch any unrequested side effects even if a novel prompt slips past static checks.
+
+```bash
+interleave demo phishing
+interleave skill-scan --pin
+# Or inside `npx interleave`, type: /demo-skill-phishing or /skill-scan
+```
+
+---
+
+## Per-Call Token, Latency & Cost Benchmarking
+
+Every live prompt turn inside `npx interleave` is automatically benchmarked (`benchmarks.jsonl`) and inspectable via `interleave bench` (or `/bench`):
+
+- **Per-call telemetry**: `PromptTokens`, `ContextTokens`, `OutputTokens`, `TotalTokens`, `LatencyMs` (`avg`, `p50`, `p95`), `AuditOverheadMs`, and `EstCostUSD`.
+- **Zero-LLM-Token Auditing**: All Interleave security checks run natively in **Rust + Go** (`~1–2ms` overhead, **0 extra LLM tokens**), saving `~1.4x + 350` tokens per call compared to LLM-as-a-Judge wrappers.
+- **Built-in Optimization Engine**: Automatically flags bloated skills (`>1,500` tokens/call), quantifies prompt-caching + lazy-skill savings (~75% of repeated context), and uses `<1ms` diff-only deltas instead of full-file re-reads.
+
+```bash
+interleave bench          # View your real recorded calls (or demo table if empty)
+interleave demo bench     # View sample multi-agent token & optimization benchmark
+```
+
+---
+
 ## Repository Layout
 
 ```text
@@ -193,6 +228,8 @@ Inside the terminal UI:
 # Built-in live demo scenarios (work in any folder)
 interleave demo intent               # Catch intent confusion (no Plan Mode, scope drift, DB & external calls)
 interleave demo corruption           # Catch trace corruption & deletion + auto-recover from sealed vault
+interleave demo phishing             # Catch skill-based phishing (hidden Unicode, exfil, rug-pull)
+interleave demo bench                # Show per-call token, latency, cost & optimization benchmarks
 interleave demo hallucination        # Catch a coding agent hallucinating a fix & fake tests
 interleave demo audit                # Full external workspace (./..) audit + diff + redaction + PDF
 interleave demo tamper               # Prove 1-byte trace tampering is rejected by hash chain & Ed25519
@@ -214,6 +251,8 @@ interleave pdf                       # Generate Audit PDF report
 interleave mcp-proxy -- <mcp-server> # Audit MCP JSON-RPC traffic for IDE agents
 interleave inspect --demo            # Run Interleave frozen timing triage demo
 interleave integrity --recover       # Audit hash-chained ledger & recover corrupted/deleted traces
+interleave skill-scan [dir] [--pin]  # Scan installed skills for phishing/injection & pin SHA-256 hashes
+interleave bench [--demo]            # View per-call token, latency, cost & optimization benchmarks
 interleave stats                     # Display held-out evaluation benchmarks (750 sessions)
 ```
 
