@@ -538,6 +538,21 @@ func (a *App) dispatchSlashCommand(raw string) (tea.Model, tea.Cmd) {
 			return runIntentConfusionDemo(a.runoscopeBin, a.homeDir, a.workspace, emit)
 		})
 
+	case "/demo-corruption":
+		return a, a.startStreamAction("/demo-corruption", func(emit func(string)) (string, string, error) {
+			return runDataCorruptionDemo(a.runoscopeBin, a.homeDir, emit)
+		})
+
+	case "/integrity":
+		return a, a.startStreamAction("/integrity", func(emit func(string)) (string, string, error) {
+			rep := AuditAndRecoverStore(a.homeDir, "", true)
+			printIntegrityReport(rep, emit)
+			if rep.Healthy() {
+				return fmt.Sprintf("store healthy · %d session(s) verified", rep.VerifiedCount), "", nil
+			}
+			return fmt.Sprintf("audit complete · recovered %d item(s)", len(rep.Recovered)), "", nil
+		})
+
 	case "/demo-audit":
 		return a, a.startStreamAction("/demo-audit", func(emit func(string)) (string, string, error) {
 			root := findProjectRoot(a.workspace)

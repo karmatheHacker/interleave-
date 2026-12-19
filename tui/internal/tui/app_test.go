@@ -338,3 +338,59 @@ func TestIntentConfusionDetection(t *testing.T) {
 		t.Fatalf("expected 0 issues for matching file + companion test, got %v", repClean.Issues)
 	}
 }
+
+func TestDataCorruptionAndDeletionRecovery(t *testing.T) {
+	tmp := t.TempDir()
+	home := tmp + "/primary"
+	vault := tmp + "/vault"
+	runs := home + "/runs"
+	_ = os.MkdirAll(runs, 0o700)
+
+	t1 := runs + "/session-001.runo.jsonl"
+	t2 := runs + "/session-002.runo.jsonl"
+	_ = os.WriteFile(t1, []byte("{\"seq\":1,\"kind\":\"process.stdout\",\"data\":\"ok-1\"}\n"), 0o600)
+	_ = os.WriteFile(t2, []byte("{\"seq\":1,\"kind\":\"process.stdout\",\"data\":\"ok-2\"}\n"), 0o600)
+
+	e1, err := SealSessionToLedger(home, vault, &SessionRecord{ID: "session-001", TracePath: t1, FinalHash: "hash1"})
+	if err != nil || e1.Seq != 1 {
+		t.Fatalf("seal 1 failed: %+v err=%v", e1, err)
+	}
+	e2, err := SealSessionToLedger(home, vault, &SessionRecord{ID: "session-002", TracePath: t2, FinalHash: "hash2"})
+	if err != nil || e2.Seq != 2 || e2.PrevLedgerHash != e1.LedgerHash {
+		t.Fatalf("seal 2 failed: %+v err=%v", e2, err)
+	}
+
+	// Vault mirror copies must be sealed read-only (0444)
+	st, err := os.Stat(vault + "/runs/session-001.runo.jsonl")
+	if err != nil || st.Mode().Perm() != 0o444 {
+		t.Fatalf("vault copy not read-only 0444: err=%v mode=%v", err, st.Mode().Perm())
+	}
+
+	// Initially healthy
+	initRep := AuditAndRecoverStore(home, vault, false)
+	if !initRep.Healthy() || initRep.VerifiedCount != 2 {
+		t.Fatalf("expected healthy store with 2 verified, got %+v", initRep)
+	}
+
+	// Attack: corrupt session-001, delete session-002, AND wipe local ledger.jsonl!
+	_ = os.WriteFile(t1, []byte("{\"seq\":1,\"kind\":\"process.stdout\",\"data\":\"CORRUPTED\"}\n"), 0o600)
+	_ = os.Remove(t2)
+	_ = os.Remove(home + "/ledger.jsonl")
+
+	rep := AuditAndRecoverStore(home, vault, true)
+	if len(rep.LedgerIssues) == 0 {
+		t.Fatalf("expected local ledger wipe to be detected, got %+v", rep)
+	}
+	if len(rep.Corrupted) != 1 || len(rep.Deleted) != 1 {
+		t.Fatalf("expected 1 corrupted + 1 deleted, got %+v", rep)
+	}
+	if len(rep.Recovered) < 3 {
+		t.Fatalf("expected ledger + 2 traces recovered, got %+v", rep.Recovered)
+	}
+
+	// After recovery, store must be 100% healthy again
+	post := AuditAndRecoverStore(home, vault, false)
+	if !post.Healthy() || post.VerifiedCount != 2 {
+		t.Fatalf("expected healthy store after recovery, got %+v", post)
+	}
+}

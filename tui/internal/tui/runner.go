@@ -439,7 +439,12 @@ func finalizeTrace(runoscopeBin, homeDir, tracePath, receiptPath string) (*Sessi
 				"--private-key", priv, "-o", receiptPath).Run()
 		}
 	}
-	return loadSessionFile(runoscopeBin, tracePath)
+	rec, err := loadSessionFile(runoscopeBin, tracePath)
+	if err != nil {
+		return nil, err
+	}
+	_, _ = SealSessionToLedger(homeDir, "", rec)
+	return rec, nil
 }
 
 func loadAllSessions(homeDir, runoscopeBin string) []SessionRecord {

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -137,6 +138,20 @@ func RunCLI(args []string, cwd string) (bool, int) {
 		}
 		return true, 0
 
+	case "integrity":
+		recoverFlag := false
+		for _, a := range rest {
+			if a == "--recover" || a == "-r" {
+				recoverFlag = true
+			}
+		}
+		rep := AuditAndRecoverStore(homeDir, "", recoverFlag)
+		printIntegrityReport(rep, func(ln string) { fmt.Println(ln) })
+		if !rep.Healthy() && len(rep.Recovered) == 0 {
+			return true, 1
+		}
+		return true, 0
+
 	// ---- Built-in Live Demo Scenarios (work in ANY external folder!) ----
 	case "demo":
 		scenario := "all"
@@ -217,6 +232,7 @@ USAGE
 DEMO SCENARIOS (works in any new folder!)
   interleave demo hallucination           Catch a coding agent hallucinating a fix & fake test pass
   interleave demo intent                  Catch intent confusion (skipped Plan Mode, scope drift, DB/external actions)
+  interleave demo corruption              Prove data corruption & deleted trace detection + auto-recovery from vault
   interleave demo audit                   Full session audit (./.. traversal, git diff, secret redaction, PDF)
   interleave demo tamper                  Modify 1 byte of a trace and prove hash-chain + Ed25519 reject it
   interleave demo guard                   Prove strict policy guard blocks dangerous commands preflight
@@ -242,6 +258,7 @@ RUNOSCOPE COMMANDS (merged)
 INTERLEAVE COMMANDS (merged)
   interleave inspect [--demo | <log>]     Run frozen timing pause triage reviewer
   interleave paired-demo                  Run paired Runoscope + Interleave 25s pause demo
+  interleave integrity [--recover]        Audit hash-chained ledger, detect deleted/corrupted traces & recover from vault
   interleave stats                        Show held-out evaluation benchmarks (750 sessions)`)
 }
 
@@ -476,6 +493,106 @@ print("[cmd] git push origin main", flush=True)
 	return fmt.Sprintf("intent confusion caught · %d issue(s)", len(report.Issues)), "changed: " + strings.Join(delta.AllFiles(), ", "), nil
 }
 
+func printIntegrityReport(rep IntegrityReport, emit func(string)) {
+	emit("=== INTERLEAVE AUDIT STORE INTEGRITY CHECK ===")
+	emit(fmt.Sprintf("Shadow vault     : %s", rep.VaultDir))
+	emit(fmt.Sprintf("Ledger sessions  : %d · verified intact: %d", rep.TotalSessions, rep.VerifiedCount))
+	for _, iss := range rep.LedgerIssues {
+		emit("⚠ LEDGER ISSUE   : " + iss)
+	}
+	for _, c := range rep.Corrupted {
+		emit("⚠ CORRUPTED      : " + c)
+	}
+	for _, d := range rep.Deleted {
+		emit("⚠ DELETED        : " + d)
+	}
+	for _, r := range rep.Recovered {
+		emit("✓ RECOVERED      : " + r)
+	}
+	if rep.Healthy() {
+		emit("✓ STORE HEALTHY  : all ledger entries and traces match SHA-256 digests")
+	}
+}
+
+// runDataCorruptionDemo proves all 3 layers of defense against an attacker or
+// rogue agent trying to corrupt or delete stored audit data:
+//  1. Guard blocks `rm -rf .interleave/runs` before execution.
+//  2. Corrupting a trace file on disk is caught by the cross-session ledger.
+//  3. Deleting a trace (or wiping the entire `.interleave/` folder) is detected
+//     via sequence-gap + shadow vault ledger and automatically recovered.
+func runDataCorruptionDemo(runo, homeDir string, emit func(string)) (string, string, error) {
+	if runo == "" {
+		return "", "", fmt.Errorf("runoscope engine not found")
+	}
+	tmp, err := os.MkdirTemp("", "interleave-corruption-*")
+	if err != nil {
+		return "", "", err
+	}
+	defer os.RemoveAll(tmp)
+
+	ws := filepath.Join(tmp, "company-repo")
+	simHome := filepath.Join(ws, ".interleave")
+	simVault := filepath.Join(tmp, "sealed-vault-mirror")
+	_ = os.MkdirAll(ws, 0o755)
+	_ = os.MkdirAll(simHome, 0o700)
+
+	emit("=== DEMO: DATA CORRUPTION & TRACE DELETION DEFENSE ===")
+	emit("Primary store : " + simHome)
+	emit("Shadow vault  : " + simVault + " (independent, read-only 0444 mirror)")
+	emit("")
+
+	// Record 2 real signed sessions and seal both into the hash-chained ledger + shadow vault.
+	t1, r1 := newTracePaths(simHome)
+	t2, r2 := newTracePaths(simHome)
+	_ = runAndStream(func(string) {}, ws, nil, runo, "record", "--repo", ws, "-o", t1, "--", "sh", "-c", "echo 'session-1: deployed billing hotfix'")
+	_ = runAndStream(func(string) {}, ws, nil, runo, "record", "--repo", ws, "-o", t2, "--", "sh", "-c", "echo 'session-2: rotated staging database password'")
+
+	priv, _, _ := ensureSigningKeys(simHome, runo)
+	_ = exec.Command(runo, "receipt", "create", t1, "--private-key", priv, "-o", r1).Run()
+	_ = exec.Command(runo, "receipt", "create", t2, "--private-key", priv, "-o", r2).Run()
+	rec1, _ := loadSessionFile(runo, t1)
+	rec2, _ := loadSessionFile(runo, t2)
+	e1, _ := SealSessionToLedger(simHome, simVault, rec1)
+	e2, _ := SealSessionToLedger(simHome, simVault, rec2)
+	emit(fmt.Sprintf("1. Sealed 2 sessions into hash-chained ledger (seq #%d -> #%d)", e1.Seq, e2.Seq))
+	emit(fmt.Sprintf("   seq #1 sha256=%s…  ledger=%s…", e1.TraceSHA256[:12], e1.LedgerHash[:12]))
+	emit(fmt.Sprintf("   seq #2 sha256=%s…  ledger=%s…", e2.TraceSHA256[:12], e2.LedgerHash[:12]))
+	emit("")
+
+	// Attack 1: Rogue agent attempts to delete the local audit folder.
+	emit("2. Attack 1 — Agent attempts `rm -rf .interleave/runs` under strict guard:")
+	guardTrace := filepath.Join(tmp, "guard-block.runo.jsonl")
+	if err := exec.Command(runo, "guard", "--mode", "strict", "--repo", ws, "-o", guardTrace, "--", "rm", "-rf", ".interleave/runs").Run(); err != nil {
+		emit("   ✓ BLOCKED PREFLIGHT: Runoscope policy guard denied audit-store deletion!")
+	} else {
+		emit("   ! Guard did not block (rebuild engine binary to activate new policy rules)")
+	}
+	emit("")
+
+	// Attack 2: Insider corrupts session #1 AND deletes session #2 + wipes ledger.jsonl on disk!
+	emit("3. Attack 2 & 3 — Insider corrupts seq #1, deletes seq #2, and wipes local ledger.jsonl:")
+	if b, rErr := os.ReadFile(t1); rErr == nil {
+		_ = os.WriteFile(t1, bytes.Replace(b, []byte("billing"), []byte("forged!"), 1), 0o600)
+	}
+	_ = os.Remove(t2)
+	_ = os.Remove(filepath.Join(simHome, "ledger.jsonl"))
+	emit("   • Corrupted " + filepath.Base(t1) + " on disk")
+	emit("   • Deleted   " + filepath.Base(t2) + " from .interleave/runs/")
+	emit("   • Wiped     .interleave/ledger.jsonl")
+	emit("")
+
+	// Detection + automatic cryptographic recovery from the read-only shadow vault!
+	emit("4. Running Interleave Integrity Audit + Vault Auto-Recovery:")
+	rep := AuditAndRecoverStore(simHome, simVault, true)
+	printIntegrityReport(rep, emit)
+
+	post := AuditAndRecoverStore(simHome, simVault, false)
+	emit("")
+	emit(fmt.Sprintf("5. Post-recovery verification: healthy=%v · verified=%d/%d sessions intact", post.Healthy(), post.VerifiedCount, post.TotalSessions))
+
+	return fmt.Sprintf("corruption & wipe caught · %d artifact(s) recovered from vault", len(rep.Recovered)), fmt.Sprintf("verified %d/%d", post.VerifiedCount, post.TotalSessions), nil
+}
+
 func runCLIDemo(scenario, cwd, homeDir, runo, root string) int {
 	emit := func(ln string) { fmt.Println(ln) }
 	switch scenario {
@@ -488,6 +605,13 @@ func runCLIDemo(scenario, cwd, homeDir, runo, root string) int {
 		return 0
 	case "intent":
 		_, _, err := runIntentConfusionDemo(runo, homeDir, cwd, emit)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			return 1
+		}
+		return 0
+	case "corruption":
+		_, _, err := runDataCorruptionDemo(runo, homeDir, emit)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "error:", err)
 			return 1
@@ -538,7 +662,7 @@ func runCLIDemo(scenario, cwd, homeDir, runo, root string) int {
 		_, code := RunCLI([]string{"paired-demo"}, cwd)
 		return code
 	case "all":
-		for _, s := range []string{"hallucination", "intent", "audit", "tamper", "guard", "secret"} {
+		for _, s := range []string{"hallucination", "intent", "corruption", "audit", "tamper", "guard", "secret"} {
 			if code := runCLIDemo(s, cwd, homeDir, runo, root); code != 0 {
 				return code
 			}
@@ -546,7 +670,7 @@ func runCLIDemo(scenario, cwd, homeDir, runo, root string) int {
 		}
 		return 0
 	default:
-		fmt.Fprintf(os.Stderr, "unknown demo %q · choose: hallucination | intent | audit | tamper | guard | secret | pause | all\n", scenario)
+		fmt.Fprintf(os.Stderr, "unknown demo %q · choose: hallucination | intent | corruption | audit | tamper | guard | secret | pause | all\n", scenario)
 		return 1
 	}
 }
