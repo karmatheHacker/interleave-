@@ -1,0 +1,30 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Format
+        run: cargo fmt -- --check
+      - name: Check
+        run: cargo check --locked
+      - name: Clippy
+        run: cargo clippy --locked -- -D warnings
+      - name: Test
+        run: cargo test --locked
+      - name: CLI smoke
+        run: |
+          cargo run --locked -- doctor
+          cargo run --locked -- record --output .runoscope/ci/smoke.runo.jsonl -- bash -lc "echo runoscope-smoke"
+          cargo run --locked -- verify .runoscope/ci/smoke.runo.jsonl
+          cargo run --locked -- summary .runoscope/ci/smoke.runo.jsonl --json
+          cargo run --locked -- gate .runoscope/ci/smoke.runo.jsonl
+          cargo run --locked -- receipt create .runoscope/ci/smoke.runo.jsonl --output .runoscope/ci/smoke.receipt.json
+          cargo run --locked -- receipt verify .runoscope/ci/smoke.runo.jsonl .runoscope/ci/smoke.receipt.json
+          cargo run --locked -- report .runoscope/ci/smoke.runo.jsonl --output .runoscope/ci/smoke.html

@@ -1,0 +1,24 @@
+[package]
+name = "runoscope"
+version = "0.1.0"
+edition = "2024"
+description = "Universal flight recorder, guard, and portable trace artifact for AI coding-agent runs."
+license = "Apache-2.0"
+repository = "https://github.com/Anandb71/Runoscope"
+readme = "README.md"
+keywords = ["ai", "agents", "mcp", "cli", "observability"]
+categories = ["command-line-utilities", "development-tools"]
+
+[dependencies]
+anyhow = "1.0.100"
+chrono = { version = "0.4.42", features = ["serde"] }
+clap = { version = "4.5.53", features = ["derive", "env"] }
+ed25519-dalek = { version = "2.2.0", features = ["rand_core"] }
+hex = "0.4.3"
+portable-pty = "0.9.0"
+rand_core = { version = "0.6.4", features = ["getrandom"] }
+regex = "1.12.2"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.145"
+sha2 = "0.10.9"
+uuid = { version = "1.19.0", features = ["v4", "serde"] }
