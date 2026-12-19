@@ -65,6 +65,7 @@ func allSlashCommands() []SlashCmd {
 
 		// ---- Interleave ----
 		{Name: "/demo-hallucination", Group: grpInterleave, Description: "live demo: catch a coding agent hallucinating a fix & fake tests"},
+		{Name: "/demo-intent", Group: grpInterleave, Description: "live demo: catch intent confusion (plan skipped, scope drift, db/push)"},
 		{Name: "/demo-audit", Group: grpInterleave, Description: "live demo: full ./.. external workspace audit, diff, redaction & pdf"},
 		{Name: "/demo-all", Group: grpInterleave, Description: "run all demos back-to-back (hallucination + audit + tamper + guard + secret)"},
 		{Name: "/interleave-demo", Group: grpInterleave, Description: "live demo: frozen timing triage scorer on synthetic session"},

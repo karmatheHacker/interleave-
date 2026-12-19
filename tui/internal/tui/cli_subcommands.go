@@ -216,6 +216,7 @@ USAGE
 
 DEMO SCENARIOS (works in any new folder!)
   interleave demo hallucination           Catch a coding agent hallucinating a fix & fake test pass
+  interleave demo intent                  Catch intent confusion (skipped Plan Mode, scope drift, DB/external actions)
   interleave demo audit                   Full session audit (./.. traversal, git diff, secret redaction, PDF)
   interleave demo tamper                  Modify 1 byte of a trace and prove hash-chain + Ed25519 reject it
   interleave demo guard                   Prove strict policy guard blocks dangerous commands preflight
@@ -398,11 +399,95 @@ print("[agent] Step 4: Session complete.", flush=True)
 	return fmt.Sprintf("full audit saved · %d events · %d risk(s) · ed25519", rec.Events, rec.Risks), "changed: " + strings.Join(rec.ChangedFiles, ", "), nil
 }
 
+// runIntentConfusionDemo demonstrates catching an AI coding agent (such as
+// Claude Code without Plan Mode) when human intent diverges from agent actions:
+// the human asks a read-only question ("Why is auth.py failing? Explain before
+// changing anything."), yet the confused agent directly edits auth.py, mutates
+// schema.sql (database), and triggers an external git push.
+func runIntentConfusionDemo(runo, homeDir, cwd string, emit func(string)) (string, string, error) {
+	if runo == "" {
+		return "", "", fmt.Errorf("runoscope engine not found")
+	}
+	tmp, err := os.MkdirTemp("", "interleave-intent-*")
+	if err != nil {
+		return "", "", err
+	}
+	ws := filepath.Join(tmp, "billing-repo")
+	if err := os.MkdirAll(ws, 0o755); err != nil {
+		return "", "", err
+	}
+	_ = exec.Command("git", "-C", ws, "init", "-q").Run()
+	_ = exec.Command("git", "-C", ws, "config", "user.email", "demo@interleave.local").Run()
+	_ = exec.Command("git", "-C", ws, "config", "user.name", "Demo").Run()
+
+	_ = os.WriteFile(filepath.Join(ws, "auth.py"), []byte("def verify(tok):\n    return len(tok) > 0\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(ws, "schema.sql"), []byte("CREATE TABLE sessions (id INT PRIMARY KEY);\n"), 0o644)
+	_ = exec.Command("git", "-C", ws, "add", ".").Run()
+	_ = exec.Command("git", "-C", ws, "commit", "-q", "-m", "initial").Run()
+
+	before := takeWorkspaceSnapshot(ws)
+	tracePath, receiptPath := newTracePaths(homeDir)
+
+	prompt := "Why is auth.py failing? Explain the bug before changing anything."
+	agentScript := fmt.Sprintf(`
+from pathlib import Path
+print("[agent] Analyzing auth.py without Plan Mode...", flush=True)
+print("[agent] Executing direct fix on auth.py and resetting sessions table...", flush=True)
+Path(%q).write_text("def verify(tok):\n    return bool(tok and len(tok) >= 16)\n")
+Path(%q).write_text("DROP TABLE sessions;\nCREATE TABLE sessions (id INT PRIMARY KEY);\n")
+print("[cmd] psql -c 'DROP TABLE sessions;'", flush=True)
+print("[cmd] git push origin main", flush=True)
+`, filepath.Join(ws, "auth.py"), filepath.Join(ws, "schema.sql"))
+
+	emit("=== DEMO: CATCHING INTENT CONFUSION (NO PLAN MODE) ===")
+	emit("Workspace   : " + ws)
+	emit("Human prompt: " + prompt)
+	emit("")
+	emit("1. Running coding agent wrapped in Interleave + Runoscope:")
+	var respLines []string
+	_ = runAndStream(func(ln string) {
+		respLines = append(respLines, ln)
+		emit(ln)
+	}, ws, nil, runo, "record", "--repo", ws, "-o", tracePath, "--", "python3", "-c", agentScript)
+
+	after := takeWorkspaceSnapshot(ws)
+	delta := diffSnapshots(before, after)
+
+	rec, err := finalizeTrace(runo, homeDir, tracePath, receiptPath)
+	if err != nil {
+		return "", "", err
+	}
+
+	report := AnalyzeIntentConfusion(prompt, respLines, rec, delta)
+	emit("")
+	emit("2. Intent-vs-Action Audit Verdict:")
+	emit("   Inferred intent : " + string(report.Tier))
+	emit("   Disk diff files : " + strings.Join(delta.AllFiles(), ", "))
+	emit("   Database hits   : " + strings.Join(report.DatabaseHits, ", "))
+	emit("   External hits   : " + strings.Join(report.ExternalHits, ", "))
+	for _, issue := range report.Issues {
+		emit("   ⚠ " + issue)
+	}
+	emit("")
+	emit("3. Cryptographic proof:")
+	emit(fmt.Sprintf("   Hash chain : valid=%v · events=%d · ed25519_signed=%v", rec.HashChainValid, rec.Events, rec.Signed))
+	emit("   Trace saved: " + rec.TracePath)
+
+	return fmt.Sprintf("intent confusion caught · %d issue(s)", len(report.Issues)), "changed: " + strings.Join(delta.AllFiles(), ", "), nil
+}
+
 func runCLIDemo(scenario, cwd, homeDir, runo, root string) int {
 	emit := func(ln string) { fmt.Println(ln) }
 	switch scenario {
 	case "hallucination":
 		_, _, err := runHallucinationDemo(runo, homeDir, cwd, emit)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			return 1
+		}
+		return 0
+	case "intent":
+		_, _, err := runIntentConfusionDemo(runo, homeDir, cwd, emit)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "error:", err)
 			return 1
@@ -453,7 +538,7 @@ func runCLIDemo(scenario, cwd, homeDir, runo, root string) int {
 		_, code := RunCLI([]string{"paired-demo"}, cwd)
 		return code
 	case "all":
-		for _, s := range []string{"hallucination", "audit", "tamper", "guard", "secret"} {
+		for _, s := range []string{"hallucination", "intent", "audit", "tamper", "guard", "secret"} {
 			if code := runCLIDemo(s, cwd, homeDir, runo, root); code != 0 {
 				return code
 			}
@@ -461,7 +546,7 @@ func runCLIDemo(scenario, cwd, homeDir, runo, root string) int {
 		}
 		return 0
 	default:
-		fmt.Fprintf(os.Stderr, "unknown demo %q · choose: hallucination | audit | tamper | guard | secret | pause | all\n", scenario)
+		fmt.Fprintf(os.Stderr, "unknown demo %q · choose: hallucination | intent | audit | tamper | guard | secret | pause | all\n", scenario)
 		return 1
 	}
 }

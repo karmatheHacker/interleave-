@@ -533,6 +533,11 @@ func (a *App) dispatchSlashCommand(raw string) (tea.Model, tea.Cmd) {
 			return runHallucinationDemo(a.runoscopeBin, a.homeDir, a.workspace, emit)
 		})
 
+	case "/demo-intent":
+		return a, a.startStreamAction("/demo-intent", func(emit func(string)) (string, string, error) {
+			return runIntentConfusionDemo(a.runoscopeBin, a.homeDir, a.workspace, emit)
+		})
+
 	case "/demo-audit":
 		return a, a.startStreamAction("/demo-audit", func(emit func(string)) (string, string, error) {
 			root := findProjectRoot(a.workspace)

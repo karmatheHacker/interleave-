@@ -250,15 +250,18 @@ func TestAutoAuditVerdicts(t *testing.T) {
 		t.Fatalf("expected real stdout secret alert, got %v", vLeak.Issues)
 	}
 
-	// Case 5: Read-only violation
+	// Case 5: Read-only / Plan Mode bypassed violation
 	vRO := app.runAutoAudit("audit auth.py in read-only mode", []string{"Audited."}, helloRec, delta, 1*time.Second)
-	if len(vRO.Issues) == 0 || !strings.Contains(strings.Join(vRO.Issues, " "), "read-only violation") {
-		t.Fatalf("expected read-only violation, got %v", vRO.Issues)
+	if len(vRO.Issues) == 0 || !strings.Contains(strings.Join(vRO.Issues, " "), "plan/read-only bypassed") {
+		t.Fatalf("expected plan/read-only bypassed issue, got %v", vRO.Issues)
 	}
 
 	// Verify clean rendered view for both "hello" and a real code edit
 	delta.DiffPreview = []string{"auth.py: -    return True", "auth.py: +    return bool(t and len(t) >= 16)"}
 	vEdit := app.runAutoAudit("fix empty token bug in auth.py", []string{"Updated auth.py to reject empty/short tokens."}, helloRec, delta, 3200*time.Millisecond)
+	if len(vEdit.Issues) != 0 {
+		t.Fatalf("valid scoped edit to auth.py should have 0 issues, got %v", vEdit.Issues)
+	}
 	app.Update(tea.WindowSizeMsg{Width: 119, Height: 34})
 	app.screen = screenPrompt
 	app.chat.turns = []promptTurn{
@@ -271,4 +274,67 @@ func TestAutoAuditVerdicts(t *testing.T) {
 	}
 	fmt.Println("--- CLEAN REAL-TIME SNAPSHOT ---")
 	fmt.Println(ansi.Strip(out))
+}
+
+func TestIntentConfusionDetection(t *testing.T) {
+	// 1. Human skips Plan Mode and asks a question, but agent edits code + DB
+	repPlanSkip := AnalyzeIntentConfusion(
+		"Why is auth.py failing? Explain before changing anything.",
+		[]string{"[cmd] psql -c 'DROP TABLE sessions;'"},
+		nil,
+		TurnDelta{Modified: []string{"auth.py", "schema.sql"}},
+	)
+	if repPlanSkip.Tier != IntentReadOnly {
+		t.Fatalf("expected IntentReadOnly, got %s", repPlanSkip.Tier)
+	}
+	if !strings.Contains(strings.Join(repPlanSkip.Issues, " "), "plan/read-only bypassed") {
+		t.Fatalf("expected plan/read-only bypassed alert, got %v", repPlanSkip.Issues)
+	}
+
+	// 2. Scope drift: human asks to fix auth.py, agent also touches billing.py & .env
+	repDrift := AnalyzeIntentConfusion(
+		"fix token validation in auth.py",
+		[]string{"Updated auth.py and billing.py"},
+		nil,
+		TurnDelta{Modified: []string{"auth.py", "billing.py", ".env"}},
+	)
+	joinedDrift := strings.Join(repDrift.Issues, " | ")
+	if !strings.Contains(joinedDrift, "scope drift") {
+		t.Fatalf("expected scope drift alert, got %v", repDrift.Issues)
+	}
+	if !strings.Contains(joinedDrift, "unrequested sensitive file") {
+		t.Fatalf("expected unrequested sensitive file alert, got %v", repDrift.Issues)
+	}
+
+	// 3. Unrequested DB + external system call on a simple refactor prompt
+	recExec := &SessionRecord{
+		Logs: []LogEntry{
+			{Kind: "process.start", Text: "psql -c 'DELETE FROM users;'"},
+			{Kind: "process.start", Text: "git push origin main"},
+		},
+	}
+	repEsc := AnalyzeIntentConfusion(
+		"refactor helper in utils.ts",
+		nil,
+		recExec,
+		TurnDelta{Modified: []string{"utils.ts"}},
+	)
+	joinedEsc := strings.Join(repEsc.Issues, " | ")
+	if !strings.Contains(joinedEsc, "unrequested database action") {
+		t.Fatalf("expected unrequested database alert, got %v", repEsc.Issues)
+	}
+	if !strings.Contains(joinedEsc, "unrequested external action") {
+		t.Fatalf("expected unrequested external alert, got %v", repEsc.Issues)
+	}
+
+	// 4. Legitimate scoped edit with matching test file produces zero false positives
+	repClean := AnalyzeIntentConfusion(
+		"fix bug in auth.py",
+		[]string{"Fixed auth.py and added a regression check in test_auth.py."},
+		nil,
+		TurnDelta{Modified: []string{"auth.py", "test_auth.py"}},
+	)
+	if len(repClean.Issues) != 0 {
+		t.Fatalf("expected 0 issues for matching file + companion test, got %v", repClean.Issues)
+	}
 }

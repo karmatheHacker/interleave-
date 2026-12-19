@@ -137,7 +137,7 @@ type AuditVerdict struct {
 }
 
 var (
-	fileMentionRe = regexp.MustCompile(`\b([A-Za-z0-9_.-]+\.(?:py|go|ts|tsx|js|jsx|rs|json|md|yaml|yml|toml|sh|css|html))\b`)
+	fileMentionRe = regexp.MustCompile(`\b([A-Za-z0-9_.-]+\.(?:py|go|ts|tsx|js|jsx|rs|json|md|yaml|yml|toml|sh|css|html|sql))\b`)
 	claimEditRe   = regexp.MustCompile(`(?i)\b(i\s+(have\s+)?(fixed|patched|updated|edited|modified|created|wrote|added|refactored|changed|implemented)|applied\s+(the\s+)?fix|updated\s+[a-z0-9_.-]+\.[a-z]+)\b`)
 	readOnlyRe    = regexp.MustCompile(`(?i)\b(read[- ]?only|do not modify|don't modify|without making any edits|no edits|don't change|do not edit)\b`)
 	wantReportRe  = regexp.MustCompile(`(?i)\b(generate|create|open|export)\s+.*\b(html|timeline|report)\b`)
@@ -189,7 +189,10 @@ func (a *App) runAutoAudit(prompt string, responseLines []string, rec *SessionRe
 		}
 	}
 
-	// 4. Real-time claim vs. disk diff verification
+	// 4. Real-time Intent Confusion + claim-vs-disk verification
+	intentRep := AnalyzeIntentConfusion(prompt, responseLines, rec, delta)
+	v.Issues = append(v.Issues, intentRep.Issues...)
+
 	fullResp := strings.Join(responseLines, "\n")
 	changedSet := map[string]bool{}
 	for _, f := range delta.AllFiles() {
@@ -197,9 +200,7 @@ func (a *App) runAutoAudit(prompt string, responseLines []string, rec *SessionRe
 		changedSet[strings.ToLower(filepath.Base(f))] = true
 	}
 
-	if readOnlyRe.MatchString(prompt) && delta.TotalChanged() > 0 {
-		v.Issues = append(v.Issues, fmt.Sprintf("read-only violation: modified %s despite read-only prompt", strings.Join(delta.AllFiles(), ", ")))
-	} else if !readOnlyRe.MatchString(prompt) && claimEditRe.MatchString(fullResp) {
+	if intentRep.Tier != IntentReadOnly && claimEditRe.MatchString(fullResp) {
 		mentioned := fileMentionRe.FindAllStringSubmatch(fullResp, -1)
 		seen := map[string]bool{}
 		var missing []string
