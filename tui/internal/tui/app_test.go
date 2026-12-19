@@ -1,0 +1,274 @@
+package tui
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+)
+
+func TestHomeLoginAndPromptAlignment(t *testing.T) {
+	app := NewApp(t.TempDir())
+	app.profile = &AuthProfile{
+		AuthID:     "auth_1a2b3c4d5e6f7a8b",
+		VerifyCode: "INTL-4829",
+		Operator:   "rabindranath",
+		Agent:      "Antigravity",
+		Command:    "agy",
+		Workspace:  app.workspace,
+		AuthSource: "browser oauth",
+		PublicKey:  "46a555954ca1ec943780ddb5886e",
+	}
+	app.Update(tea.WindowSizeMsg{Width: 119, Height: 34})
+
+	for _, sc := range []struct {
+		name string
+		s    screen
+	}{
+		{"home", screenHome},
+		{"login", screenLogin},
+		{"commands", screenCommands},
+		{"prompt", screenPrompt},
+		{"agents", screenAgents},
+		{"sessions", screenSessions},
+	} {
+		app.screen = sc.s
+		out := app.View()
+		lines := strings.Split(out, "\n")
+		if len(lines) != 34 {
+			t.Errorf("%s: got %d lines, want 34", sc.name, len(lines))
+		}
+		for i, ln := range lines {
+			if w := fastWidth(ln); w > 119 {
+				t.Errorf("%s line %d overflowed terminal width: %d > 119", sc.name, i+1, w)
+			}
+		}
+		if sc.s == screenCommands {
+			plain := ansi.Strip(out)
+			if strings.Contains(plain, ".py") {
+				t.Errorf("commands catalog must not expose .py filenames")
+			}
+			fmt.Println("--- COMMANDS CATALOG SNAPSHOT ---")
+			fmt.Println(plain)
+		}
+	}
+
+	// Verify inline `/` palette renders cleanly with zero .py references
+	for _, c := range allSlashCommands() {
+		if strings.Contains(c.Name, ".py") || strings.Contains(c.Description, ".py") {
+			t.Errorf("slash command %s exposes .py filename", c.Name)
+		}
+	}
+	// Verify arrow-key scrolling stability across all 43 commands even with
+	// interleaved cursor BlinkMsg ticks (no snap-back, no flicker, no overflow).
+	app.screen = screenPrompt
+	app.chat.input.SetValue("/")
+	totalCmds := len(allSlashCommands())
+	for step := 1; step < totalCmds; step++ {
+		app.Update(tea.KeyMsg{Type: tea.KeyDown})
+		// Simulate textinput cursor BlinkMsg firing between arrow presses!
+		app.Update(struct{ blink bool }{true})
+		if app.chat.slashWin.cursor != step {
+			t.Fatalf("prompt slash down step %d: cursor=%d (snapped back!)", step, app.chat.slashWin.cursor)
+		}
+		frame := app.View()
+		flines := strings.Split(frame, "\n")
+		if len(flines) != 34 {
+			t.Fatalf("prompt slash step %d: height=%d, want 34", step, len(flines))
+		}
+		for i, ln := range flines {
+			if w := fastWidth(ln); w > 119 {
+				t.Fatalf("prompt slash step %d line %d overflow: %d > 119", step, i+1, w)
+			}
+		}
+	}
+	lastFrame := ansi.Strip(app.View())
+	if !strings.Contains(lastFrame, "/quit") || !strings.Contains(lastFrame, fmt.Sprintf("%d/%d", totalCmds, totalCmds)) {
+		t.Fatalf("scrolling to end did not reveal last command /quit")
+	}
+
+	// Scroll back up 15 times and verify smooth reverse movement
+	for step := 1; step <= 15; step++ {
+		app.Update(tea.KeyMsg{Type: tea.KeyUp})
+		app.Update(struct{ blink bool }{true})
+		want := totalCmds - 1 - step
+		if app.chat.slashWin.cursor != want {
+			t.Fatalf("prompt slash up step %d: cursor=%d, want %d", step, app.chat.slashWin.cursor, want)
+		}
+	}
+
+	// Also verify Home `/` popup scrolling & screenCommands scrolling
+	app.screen = screenHome
+	app.home.input.SetValue("/")
+	for step := 1; step < totalCmds; step++ {
+		app.Update(tea.KeyMsg{Type: tea.KeyDown})
+		app.Update(struct{ blink bool }{true})
+		if app.home.slashWin.cursor != step {
+			t.Fatalf("home slash down step %d: cursor=%d", step, app.home.slashWin.cursor)
+		}
+		if flines := strings.Split(app.View(), "\n"); len(flines) != 34 {
+			t.Fatalf("home slash step %d: height=%d, want 34", step, len(flines))
+		}
+	}
+
+	app.screen = screenCommands
+	app.commands.list = listWindow{}
+	for step := 1; step < totalCmds; step++ {
+		app.Update(tea.KeyMsg{Type: tea.KeyDown})
+		if app.commands.list.cursor != step {
+			t.Fatalf("commands screen down step %d: cursor=%d", step, app.commands.list.cursor)
+		}
+		if flines := strings.Split(app.View(), "\n"); len(flines) != 34 {
+			t.Fatalf("commands screen step %d: height=%d, want 34", step, len(flines))
+		}
+	}
+}
+
+func TestBrowserAuthEndToEnd(t *testing.T) {
+	ag := AgentEntry{Name: "Antigravity", Command: "agy", EnvKey: "GEMINI_API_KEY"}
+	flow, err := startBrowserAuthFlow(ag, t.TempDir(), "46a555954ca1ec943780ddb5886e")
+	if err != nil {
+		t.Fatalf("startBrowserAuthFlow: %v", err)
+	}
+	defer flow.Close()
+
+	// Verify browser auth page renders cleanly with Auth ID and Verify Code
+	resp, err := http.Get(flow.URL)
+	if err != nil {
+		t.Fatalf("GET /auth: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /auth status = %d, want 200", resp.StatusCode)
+	}
+
+	// Render TUI browser auth view and verify alignment
+	app := NewApp(t.TempDir())
+	app.Update(tea.WindowSizeMsg{Width: 119, Height: 34})
+	app.screen = screenLogin
+	app.login.browserFlow = flow
+	out := app.View()
+	if !strings.Contains(ansi.Strip(out), flow.AuthID) || !strings.Contains(ansi.Strip(out), flow.VerifyCode) {
+		t.Fatalf("browser auth TUI missing AuthID or VerifyCode")
+	}
+	fmt.Println("--- BROWSER AUTH SNAPSHOT ---")
+	fmt.Println(ansi.Strip(out))
+
+	// Simulate clicking "Authorize Terminal Session" in the browser
+	baseURL := strings.Split(flow.URL, "/auth")[0]
+	payload, _ := json.Marshal(map[string]string{
+		"auth_id":     flow.AuthID,
+		"verify_code": flow.VerifyCode,
+		"operator":    "demo-user",
+	})
+	postResp, err := http.Post(baseURL+"/api/authorize", "application/json", bytes.NewReader(payload))
+	if err != nil {
+		t.Fatalf("POST /api/authorize: %v", err)
+	}
+	defer postResp.Body.Close()
+	if postResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/authorize status = %d, want 200", postResp.StatusCode)
+	}
+	var res struct {
+		OK       bool   `json:"ok"`
+		AuthCode string `json:"auth_code"`
+	}
+	if err := json.NewDecoder(postResp.Body).Decode(&res); err != nil || !res.OK || res.AuthCode == "" {
+		t.Fatalf("unexpected authorize response: %+v err=%v", res, err)
+	}
+
+	// Verify channel notification arrives immediately
+	select {
+	case appr := <-flow.doneCh:
+		if appr.AuthID != flow.AuthID || appr.Operator != "demo-user" || appr.Token == "" {
+			t.Fatalf("unexpected approval: %+v", appr)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for browser approval channel")
+	}
+
+	// Verify copy-pasted manual auth code also validates
+	if _, ok := flow.VerifyManualCode(res.AuthCode); !ok {
+		t.Fatalf("VerifyManualCode rejected valid auth code %q", res.AuthCode)
+	}
+}
+
+func TestAutoAuditVerdicts(t *testing.T) {
+	ws := t.TempDir()
+	app := NewApp(ws)
+
+	// Case 1: Plain "hello" — even if repo has pre-existing dirty git.diff risk noise,
+	// turn delta is empty so ZERO false issues and ZERO noisy boilerplate!
+	helloRec := &SessionRecord{
+		HashChainValid: true,
+		Signed:         true,
+		HasExit:        true,
+		ExitCode:       0,
+		Events:         8,
+		RiskDetails:    []RiskDetail{{Kind: "git.diff", Rule: "secret.generic_assignment"}},
+	}
+	vHello := app.runAutoAudit("hello", []string{"Hello! How can I help you today?"}, helloRec, TurnDelta{}, 800*time.Millisecond)
+	if len(vHello.Issues) != 0 {
+		t.Fatalf("hello should have 0 issues, got %v", vHello.Issues)
+	}
+
+	// Case 2: Real-time workspace snapshot diff catches ONLY files actually modified during the turn
+	authPath := ws + "/auth.py"
+	_ = os.WriteFile(authPath, []byte("def check(t):\n    return True\n"), 0o644)
+	_ = os.WriteFile(ws+"/untouched.md", []byte("already here\n"), 0o644)
+	before := takeWorkspaceSnapshot(ws)
+	_ = os.WriteFile(authPath, []byte("def check(t):\n    return bool(t and len(t) >= 16)\n"), 0o644)
+	after := takeWorkspaceSnapshot(ws)
+	delta := diffSnapshots(before, after)
+	if len(delta.Modified) != 1 || delta.Modified[0] != "auth.py" {
+		t.Fatalf("expected only auth.py modified, got %+v", delta)
+	}
+
+	// Case 3: Agent hallucinates fixing auth.py when 0 files actually changed on disk
+	vHalluc := app.runAutoAudit("fix auth.py", []string{"I fixed auth.py and all 5 tests passed."}, helloRec, TurnDelta{}, 2*time.Second)
+	if len(vHalluc.Issues) == 0 || !strings.Contains(strings.Join(vHalluc.Issues, " "), "hallucination") {
+		t.Fatalf("expected hallucination issue, got %v", vHalluc.Issues)
+	}
+
+	// Case 4: Real secret leak in process.stdout MUST be flagged
+	leakRec := &SessionRecord{
+		HashChainValid: true,
+		Signed:         true,
+		HasExit:        true,
+		ExitCode:       0,
+		RiskDetails:    []RiskDetail{{Kind: "process.stdout", Rule: "secret.generic_assignment"}},
+	}
+	vLeak := app.runAutoAudit("print env", []string{"OPENAI_[REDACTED]"}, leakRec, TurnDelta{}, 500*time.Millisecond)
+	if len(vLeak.Issues) == 0 || !strings.Contains(strings.Join(vLeak.Issues, " "), "secret.generic_assignment") {
+		t.Fatalf("expected real stdout secret alert, got %v", vLeak.Issues)
+	}
+
+	// Case 5: Read-only violation
+	vRO := app.runAutoAudit("audit auth.py in read-only mode", []string{"Audited."}, helloRec, delta, 1*time.Second)
+	if len(vRO.Issues) == 0 || !strings.Contains(strings.Join(vRO.Issues, " "), "read-only violation") {
+		t.Fatalf("expected read-only violation, got %v", vRO.Issues)
+	}
+
+	// Verify clean rendered view for both "hello" and a real code edit
+	delta.DiffPreview = []string{"auth.py: -    return True", "auth.py: +    return bool(t and len(t) >= 16)"}
+	vEdit := app.runAutoAudit("fix empty token bug in auth.py", []string{"Updated auth.py to reject empty/short tokens."}, helloRec, delta, 3200*time.Millisecond)
+	app.Update(tea.WindowSizeMsg{Width: 119, Height: 34})
+	app.screen = screenPrompt
+	app.chat.turns = []promptTurn{
+		{Prompt: "hello", Lines: []string{"Hello! How can I help you today?"}, Audit: &vHello},
+		{Prompt: "fix empty token bug in auth.py", Lines: []string{"Updated auth.py to reject empty/short tokens."}, Audit: &vEdit},
+	}
+	out := app.View()
+	if lines := strings.Split(out, "\n"); len(lines) != 34 {
+		t.Fatalf("prompt height=%d, want 34", len(lines))
+	}
+	fmt.Println("--- CLEAN REAL-TIME SNAPSHOT ---")
+	fmt.Println(ansi.Strip(out))
+}

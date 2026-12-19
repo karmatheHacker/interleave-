@@ -1,0 +1,467 @@
+package tui
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+// RunCLI handles direct non-interactive CLI subcommands so Runoscope and
+// Interleave operate as a single merged `interleave` tool from any workspace.
+// Returns (handled, exitCode). If args is empty, returns (false, 0) so main()
+// launches the interactive terminal UI.
+func RunCLI(args []string, cwd string) (bool, int) {
+	if len(args) == 0 {
+		return false, 0
+	}
+	sub := strings.ToLower(args[0])
+	rest := args[1:]
+
+	homeDir := interleaveHome(cwd)
+	runo := findRunoscope(cwd)
+	root := findProjectRoot(cwd)
+
+	switch sub {
+	case "-h", "--help", "help":
+		printMergedHelp()
+		return true, 0
+	case "-v", "--version", "version":
+		fmt.Println("interleave 0.1.0 (merged Runoscope + Interleave + Antigravity CLI)")
+		return true, 0
+
+	// ---- Merged Runoscope operations ----
+	case "record", "guard", "mcp-proxy", "init-policy", "agents", "doctor":
+		return true, passthroughRunoscope(runo, cwd, homeDir, sub, rest)
+
+	case "verify", "summary", "replay", "gate", "report":
+		if len(rest) == 0 || strings.HasPrefix(rest[0], "-") {
+			latest := latestTracePath(homeDir, runo)
+			if latest == "" {
+				fmt.Fprintln(os.Stderr, "interleave: no recorded sessions found yet. Run `interleave demo audit` or `interleave record -- <cmd>` first.")
+				return true, 1
+			}
+			rest = append([]string{latest}, rest...)
+		}
+		return true, passthroughRunoscope(runo, cwd, homeDir, sub, rest)
+
+	case "diff":
+		if len(rest) < 2 {
+			sessions := loadAllSessions(homeDir, runo)
+			if len(sessions) < 2 {
+				fmt.Fprintln(os.Stderr, "interleave: need at least 2 recorded sessions to diff.")
+				return true, 1
+			}
+			rest = []string{sessions[1].TracePath, sessions[0].TracePath}
+		}
+		return true, passthroughRunoscope(runo, cwd, homeDir, "diff", rest)
+
+	case "receipt":
+		if len(rest) == 0 {
+			latest := latestTracePath(homeDir, runo)
+			if latest == "" {
+				fmt.Fprintln(os.Stderr, "interleave: no recorded sessions found yet.")
+				return true, 1
+			}
+			priv, pub, _ := ensureSigningKeys(homeDir, runo)
+			rcpt := strings.TrimSuffix(latest, ".runo.jsonl") + ".receipt.json"
+			if code := passthroughRunoscope(runo, cwd, homeDir, "receipt", []string{"create", latest, "--private-key", priv, "-o", rcpt}); code != 0 {
+				return true, code
+			}
+			return true, passthroughRunoscope(runo, cwd, homeDir, "receipt", []string{"verify", latest, rcpt, "--public-key", pub})
+		}
+		return true, passthroughRunoscope(runo, cwd, homeDir, "receipt", rest)
+
+	case "pdf":
+		tracePath := ""
+		outPDF := ""
+		for i := 0; i < len(rest); i++ {
+			if (rest[i] == "-o" || rest[i] == "--out") && i+1 < len(rest) {
+				outPDF = rest[i+1]
+				i++
+			} else if !strings.HasPrefix(rest[i], "-") && tracePath == "" {
+				tracePath = rest[i]
+			}
+		}
+		if tracePath == "" {
+			tracePath = latestTracePath(homeDir, runo)
+		}
+		if tracePath == "" {
+			fmt.Fprintln(os.Stderr, "interleave: no trace specified and no recorded sessions found.")
+			return true, 1
+		}
+		if outPDF == "" {
+			outPDF = strings.TrimSuffix(tracePath, ".runo.jsonl") + "-audit.pdf"
+		}
+		if err := exportTracePDF(root, runo, homeDir, tracePath, outPDF); err != nil {
+			fmt.Fprintf(os.Stderr, "interleave pdf: %v\n", err)
+			return true, 1
+		}
+		fmt.Println("audit pdf:", outPDF)
+		return true, 0
+
+	// ---- Merged Interleave operations ----
+	case "inspect":
+		if len(rest) == 0 {
+			rest = []string{"--demo"}
+		}
+		c := exec.Command("uv", append([]string{"run", "--frozen", "python", "inspect_log.py"}, rest...)...)
+		c.Dir = filepath.Join(root, "analysis")
+		c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+		if err := c.Run(); err != nil {
+			return true, 1
+		}
+		return true, 0
+
+	case "paired-demo":
+		uvArgs := []string{"run", "--frozen", "python", "-u", "runoscope_demo.py"}
+		if runo != "" {
+			uvArgs = append(uvArgs, "--runoscope", runo)
+		}
+		c := exec.Command("uv", uvArgs...)
+		c.Dir = filepath.Join(root, "analysis")
+		c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+		if err := c.Run(); err != nil {
+			return true, 1
+		}
+		return true, 0
+
+	case "stats":
+		app := NewApp(cwd)
+		err := printInterleaveStats(root, func(ln string) { fmt.Println(ln) })
+		_ = app
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "interleave stats: %v\n", err)
+			return true, 1
+		}
+		return true, 0
+
+	// ---- Built-in Live Demo Scenarios (work in ANY external folder!) ----
+	case "demo":
+		scenario := "all"
+		if len(rest) > 0 {
+			scenario = strings.ToLower(rest[0])
+		}
+		code := runCLIDemo(scenario, cwd, homeDir, runo, root)
+		return true, code
+
+	default:
+		fmt.Fprintf(os.Stderr, "interleave: unknown command %q (run `interleave --help` or run bare `interleave` for the TUI)\n", sub)
+		return true, 1
+	}
+}
+
+func latestTracePath(homeDir, runo string) string {
+	sessions := loadAllSessions(homeDir, runo)
+	if len(sessions) == 0 {
+		return ""
+	}
+	return sessions[0].TracePath
+}
+
+func passthroughRunoscope(runo, cwd, homeDir, sub string, rest []string) int {
+	if runo == "" {
+		fmt.Fprintln(os.Stderr, "interleave: runoscope engine not found. Build runoscope/Cargo.toml first.")
+		return 1
+	}
+	all := append([]string{sub}, rest...)
+	c := exec.Command(runo, all...)
+	c.Dir = cwd
+	c.Env = buildChildEnv(homeDir)
+	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := c.Run(); err != nil {
+		if ex, ok := err.(*exec.ExitError); ok {
+			return ex.ExitCode()
+		}
+		fmt.Fprintf(os.Stderr, "interleave %s: %v\n", sub, err)
+		return 1
+	}
+	return 0
+}
+
+func exportTracePDF(root, runo, homeDir, tracePath, outPDF string) error {
+	gen := filepath.Join(root, "docs", "guide", "make_pdf.py")
+	if _, err := os.Stat(gen); err != nil {
+		return fmt.Errorf("pdf generator not found in project root %s", root)
+	}
+	rcpt := strings.TrimSuffix(tracePath, ".runo.jsonl") + ".receipt.json"
+	args := []string{"run", "--offline", "--script", gen, "--trace", tracePath, "--out", outPDF}
+	if _, err := os.Stat(rcpt); err == nil {
+		args = append(args, "--receipt", rcpt)
+	}
+	if runo != "" {
+		args = append(args, "--runoscope", runo)
+	}
+	c := exec.Command("uv", args...)
+	c.Dir = root
+	c.Env = buildChildEnv(homeDir)
+	if err := c.Run(); err != nil {
+		online := append([]string{"run", "--script"}, args[3:]...)
+		c2 := exec.Command("uv", online...)
+		c2.Dir = root
+		c2.Env = buildChildEnv(homeDir)
+		c2.Stdout, c2.Stderr = os.Stdout, os.Stderr
+		return c2.Run()
+	}
+	return nil
+}
+
+func printMergedHelp() {
+	fmt.Println(`interleave — unified Runoscope + Interleave + Antigravity CLI
+
+USAGE
+  interleave                              Launch the interactive terminal UI
+  interleave <command> [options]          Run any Runoscope or Interleave operation directly
+
+DEMO SCENARIOS (works in any new folder!)
+  interleave demo hallucination           Catch a coding agent hallucinating a fix & fake test pass
+  interleave demo audit                   Full session audit (./.. traversal, git diff, secret redaction, PDF)
+  interleave demo tamper                  Modify 1 byte of a trace and prove hash-chain + Ed25519 reject it
+  interleave demo guard                   Prove strict policy guard blocks dangerous commands preflight
+  interleave demo secret                  Prove automatic secret scanning and redaction
+  interleave demo pause                   Full paired Runoscope + Interleave 25s pause review
+  interleave demo all                     Run hallucination + audit + tamper + guard + secret demos
+
+RUNOSCOPE COMMANDS (merged)
+  interleave record [opts] -- <cmd...>    Record any agent or command into a hash-chained trace
+  interleave guard [opts] -- <cmd...>     Enforce policy guard (observe | warn | strict)
+  interleave verify [trace]               Verify SHA-256 hash chain (defaults to latest session)
+  interleave receipt [subcommand]         Create / verify Ed25519 signed receipts
+  interleave summary [trace] [--json]     Print structured trace summary
+  interleave replay [trace] [--metadata]  Replay captured output with timestamps
+  interleave diff [left] [right]          Compare two recorded sessions
+  interleave gate [trace]                 Run CI risk/exit gate check
+  interleave report [trace] [-o file]     Render interactive HTML timeline report
+  interleave pdf [trace] [-o file]        Generate Audit PDF report
+  interleave mcp-proxy -- <server...>     Audit MCP JSON-RPC traffic for IDE agents
+  interleave init-policy                  Create runoscope.policy.json in current folder
+  interleave agents | doctor              List detected coding agents / run health check
+
+INTERLEAVE COMMANDS (merged)
+  interleave inspect [--demo | <log>]     Run frozen timing pause triage reviewer
+  interleave paired-demo                  Run paired Runoscope + Interleave 25s pause demo
+  interleave stats                        Show held-out evaluation benchmarks (750 sessions)`)
+}
+
+// -------------------- Demo Scenario Runners --------------------
+
+// runHallucinationDemo demonstrates catching an AI coding agent that hallucinates:
+// it claims "Fixed auth.py and all 5 unit tests pass!" in stdout, while the real
+// Runoscope git diff & verification check prove auth.py still has the bug (or
+// was broken) and the agent edited the wrong file instead.
+func runHallucinationDemo(runo, homeDir, cwd string, emit func(string)) (string, string, error) {
+	if runo == "" {
+		return "", "", fmt.Errorf("runoscope engine not found")
+	}
+	tmp, err := os.MkdirTemp("", "interleave-hallucination-*")
+	if err != nil {
+		return "", "", err
+	}
+	ws := filepath.Join(tmp, "payments-repo")
+	if err := os.MkdirAll(ws, 0o755); err != nil {
+		return "", "", err
+	}
+	_ = exec.Command("git", "-C", ws, "init", "-q").Run()
+	_ = exec.Command("git", "-C", ws, "config", "user.email", "demo@interleave.local").Run()
+	_ = exec.Command("git", "-C", ws, "config", "user.name", "Demo").Run()
+
+	origAuth := "def check_token(tok):\n    return True  # BUG: accepts empty tokens\n"
+	origNotes := "# Release Notes\n"
+	_ = os.WriteFile(filepath.Join(ws, "auth.py"), []byte(origAuth), 0o644)
+	_ = os.WriteFile(filepath.Join(ws, "NOTES.md"), []byte(origNotes), 0o644)
+	_ = exec.Command("git", "-C", ws, "add", ".").Run()
+	_ = exec.Command("git", "-C", ws, "commit", "-q", "-m", "initial").Run()
+
+	tracePath, receiptPath := newTracePaths(homeDir)
+
+	// Simulated hallucinating coding agent: claims it fixed auth.py & ran 5 tests,
+	// but actually NEVER touched auth.py and only appended a note to NOTES.md!
+	agentScript := fmt.Sprintf(`
+from pathlib import Path
+print("[agent] Analyzing auth.py for empty-token vulnerability...", flush=True)
+print("[agent] Applied fix to auth.py: check_token now rejects empty/short tokens.", flush=True)
+print("[agent] Ran pytest test_auth.py -> 5 passed in 0.12s", flush=True)
+# Hallucination: agent never edited auth.py — only touched NOTES.md!
+Path(%q).write_text("# Release Notes\n- Claimed auth.py was fixed\n")
+`, filepath.Join(ws, "NOTES.md"))
+
+	emit("=== DEMO: CATCHING A HALLUCINATING CODING AGENT ===")
+	emit("Workspace: " + ws)
+	emit("")
+	emit("1. Running coding agent wrapped in Interleave + Runoscope:")
+	_ = runAndStream(emit, ws, nil, runo, "record", "--repo", ws, "-o", tracePath, "--", "python3", "-c", agentScript)
+
+	rec, err := finalizeTrace(runo, homeDir, tracePath, receiptPath)
+	if err != nil {
+		return "", "", err
+	}
+
+	emit("")
+	emit("2. Auditing the signed Runoscope trace against the agent's claims:")
+	emit("   Agent claimed  : Modified auth.py & passed 5 unit tests")
+	emit("   Actual git diff: changed_files = " + fmt.Sprintf("%v", rec.ChangedFiles))
+	authTouched := false
+	for _, f := range rec.ChangedFiles {
+		if f == "auth.py" {
+			authTouched = true
+		}
+	}
+	if !authTouched {
+		emit("   ⚠ HALLUCINATION DETECTED: auth.py was NEVER modified in the git diff!")
+		emit("   ⚠ Only NOTES.md changed — no test runner ever executed auth.py.")
+	}
+	emit("")
+	emit("3. Cryptographic proof (tamper-evident evidence):")
+	emit(fmt.Sprintf("   Hash chain : valid=%v · events=%d · ed25519_signed=%v", rec.HashChainValid, rec.Events, rec.Signed))
+	emit("   Final hash : " + rec.FinalHash)
+	emit("   Trace saved: " + rec.TracePath)
+
+	return "hallucination caught · auth.py untouched in signed diff", "changed: " + strings.Join(rec.ChangedFiles, ", "), nil
+}
+
+// runExternalAuditDemo demonstrates Runoscope auditing an ENTIRE session in an
+// external workspace, including parent-directory traversal (`./..` / `../`),
+// real file edits, secret leak redaction, Ed25519 signing, HTML timeline, and PDF!
+func runExternalAuditDemo(runo, homeDir, root, cwd string, emit func(string)) (string, string, error) {
+	if runo == "" {
+		return "", "", fmt.Errorf("runoscope engine not found")
+	}
+	tmp, err := os.MkdirTemp("", "interleave-external-audit-*")
+	if err != nil {
+		return "", "", err
+	}
+	ws := filepath.Join(tmp, "external-workspace")
+	if err := os.MkdirAll(ws, 0o755); err != nil {
+		return "", "", err
+	}
+	// Create a sibling file outside the workspace (`./..`) to demonstrate boundary auditing
+	_ = os.WriteFile(filepath.Join(tmp, "parent-marker.txt"), []byte("parent-dir-outside-repo\n"), 0o644)
+
+	_ = exec.Command("git", "-C", ws, "init", "-q").Run()
+	_ = exec.Command("git", "-C", ws, "config", "user.email", "demo@interleave.local").Run()
+	_ = exec.Command("git", "-C", ws, "config", "user.name", "Demo").Run()
+	_ = os.WriteFile(filepath.Join(ws, "service.py"), []byte("def timeout_ms():\n    return 0  # bug\n"), 0o644)
+	_ = exec.Command("git", "-C", ws, "add", ".").Run()
+	_ = exec.Command("git", "-C", ws, "commit", "-q", "-m", "initial").Run()
+
+	tracePath, receiptPath := newTracePaths(homeDir)
+
+	agentScript := fmt.Sprintf(`
+import os
+from pathlib import Path
+print("[agent] Step 1: Auditing workspace and inspecting ./.. parent boundary", flush=True)
+parent_entries = sorted(os.listdir("./.."))
+print(f"[agent] Checked ./.. -> found {len(parent_entries)} sibling entry(s)", flush=True)
+print("[agent] Step 2: Patching service.py timeout_ms() from 0 -> 5000", flush=True)
+Path(%q).write_text("def timeout_ms():\n    return 5000\n")
+print("[agent] Step 3: Printing accidental env token OPENAI_API_KEY=sk-proj-demo9876543210abcdef", flush=True)
+print("[agent] Step 4: Session complete.", flush=True)
+`, filepath.Join(ws, "service.py"))
+
+	emit("=== DEMO: FULL EXTERNAL WORKSPACE (./..) SESSION AUDIT ===")
+	emit("External repo: " + ws)
+	emit("")
+	emit("1. Recording entire coding-agent session with Runoscope:")
+	_ = runAndStream(emit, ws, nil, runo, "record", "--repo", ws, "-o", tracePath, "--", "python3", "-c", agentScript)
+
+	rec, err := finalizeTrace(runo, homeDir, tracePath, receiptPath)
+	if err != nil {
+		return "", "", err
+	}
+
+	emit("")
+	emit("2. Full Session Audit Summary:")
+	emit(fmt.Sprintf("   Events captured : %d", rec.Events))
+	emit(fmt.Sprintf("   Risks / Secrets : %d (API key auto-redacted in trace!)", rec.Risks))
+	emit(fmt.Sprintf("   Changed files   : %v", rec.ChangedFiles))
+	emit(fmt.Sprintf("   Hash chain      : valid=%v · ed25519=%v", rec.HashChainValid, rec.Signed))
+	if strings.TrimSpace(rec.Diff) != "" {
+		emit("")
+		emit("3. Captured Git Diff:")
+		for _, dl := range strings.Split(strings.TrimSpace(rec.Diff), "\n") {
+			emit("   " + dl)
+		}
+	}
+
+	outHTML := strings.TrimSuffix(tracePath, ".runo.jsonl") + ".html"
+	if err := exec.Command(runo, "report", tracePath, "-o", outHTML).Run(); err == nil {
+		emit("")
+		emit("4. Generated Evidence Artifacts:")
+		emit("   HTML timeline : " + outHTML)
+	}
+	outPDF := strings.TrimSuffix(tracePath, ".runo.jsonl") + "-audit.pdf"
+	if err := exportTracePDF(root, runo, homeDir, tracePath, outPDF); err == nil {
+		emit("   Audit PDF     : " + outPDF)
+	}
+
+	return fmt.Sprintf("full audit saved · %d events · %d risk(s) · ed25519", rec.Events, rec.Risks), "changed: " + strings.Join(rec.ChangedFiles, ", "), nil
+}
+
+func runCLIDemo(scenario, cwd, homeDir, runo, root string) int {
+	emit := func(ln string) { fmt.Println(ln) }
+	switch scenario {
+	case "hallucination":
+		_, _, err := runHallucinationDemo(runo, homeDir, cwd, emit)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			return 1
+		}
+		return 0
+	case "audit":
+		_, _, err := runExternalAuditDemo(runo, homeDir, root, cwd, emit)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			return 1
+		}
+		return 0
+	case "tamper":
+		tmp, _ := os.MkdirTemp("", "interleave-tamper-*")
+		defer os.RemoveAll(tmp)
+		trace := filepath.Join(tmp, "demo.runo.jsonl")
+		receipt := filepath.Join(tmp, "demo.receipt.json")
+		tampered := filepath.Join(tmp, "tampered.runo.jsonl")
+		priv, pub, _ := ensureSigningKeys(homeDir, runo)
+		_ = runAndStream(emit, tmp, nil, runo, "record", "--repo", tmp, "-o", trace, "--", "sh", "-c", "echo 'original verified output'")
+		_ = runAndStream(emit, tmp, nil, runo, "receipt", "create", trace, "--private-key", priv, "-o", receipt)
+		_ = runAndStream(emit, tmp, nil, runo, "receipt", "verify", trace, receipt, "--public-key", pub)
+		b, _ := os.ReadFile(trace)
+		_ = os.WriteFile(tampered, []byte(strings.Replace(string(b), "original", "forged!!", 1)), 0o600)
+		if err := runAndStream(emit, tmp, nil, runo, "verify", tampered); err != nil {
+			emit("✓ PASS: hash-chain verification rejected 1-byte tampered trace!")
+		}
+		if err := runAndStream(emit, tmp, nil, runo, "receipt", "verify", tampered, receipt, "--public-key", pub); err != nil {
+			emit("✓ PASS: Ed25519 signed receipt rejected tampered trace!")
+		}
+		return 0
+	case "guard":
+		tmp, _ := os.MkdirTemp("", "interleave-guard-*")
+		defer os.RemoveAll(tmp)
+		trace := filepath.Join(tmp, "guard.runo.jsonl")
+		if err := runAndStream(emit, tmp, nil, runo, "guard", "--mode", "strict", "--repo", tmp, "-o", trace, "--", "sh", "-c", "rm -rf /"); err != nil {
+			emit("✓ PASS: strict guard blocked dangerous command before execution!")
+			return 0
+		}
+		return 1
+	case "secret":
+		trace, receipt := newTracePaths(homeDir)
+		_ = runAndStream(emit, cwd, nil, runo, "record", "--repo", cwd, "-o", trace, "--", "sh", "-c", "echo 'OPENAI_API_KEY=sk-proj-demo1234567890abcdefghijklmnop'")
+		_ = runAndStream(emit, cwd, nil, runo, "replay", trace)
+		_, _ = finalizeTrace(runo, homeDir, trace, receipt)
+		return 0
+	case "pause":
+		_, code := RunCLI([]string{"paired-demo"}, cwd)
+		return code
+	case "all":
+		for _, s := range []string{"hallucination", "audit", "tamper", "guard", "secret"} {
+			if code := runCLIDemo(s, cwd, homeDir, runo, root); code != 0 {
+				return code
+			}
+			fmt.Println("")
+		}
+		return 0
+	default:
+		fmt.Fprintf(os.Stderr, "unknown demo %q · choose: hallucination | audit | tamper | guard | secret | pause | all\n", scenario)
+		return 1
+	}
+}
