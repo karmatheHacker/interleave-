@@ -1,0 +1,260 @@
+<!doctype html>
+<!-- @@CANARY@@ -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'">
+<title>Interleave · A Pause Is Not a Person</title>
+<style>
+@font-face{font-family:Plex;src:url(data:font/woff2;base64,@@MONO@@) format('woff2');font-display:swap}
+@font-face{font-family:Manrope;src:url(data:font/woff2;base64,@@SANS@@) format('woff2');font-weight:200 800;font-display:swap}
+:root{--ink:#f0f9ef;--green:#80ffa7;--ice:#67dfe0;--muted:#afc5ba;--line:#2b4237;--bg:#05100c;--dim:#8ba699;--mono:Plex,monospace;--accent:#10271c}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--bg);font:500 16px/1.52 Manrope,Arial,sans-serif;font-variant-numeric:tabular-nums}
+button,select{font:inherit;color:inherit;background:none;cursor:pointer;border:0;padding:0}button:hover{color:white;background:#1c3728}button:focus-visible,select:focus-visible,.scroll:focus-visible{outline:2px solid var(--ice);outline-offset:3px}button:disabled{opacity:.4;cursor:default}
+[hidden]{display:none!important}.page{width:min(91%,1320px);margin:auto}
+header,nav,.row,.tabs,.title,.legend,.fx,.tools,.counts,.nav,.either{display:flex;align-items:center}
+header,.title,.tools,.nav,.either{justify-content:space-between}header{height:74px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:12px;font-size:22px;font-weight:800;letter-spacing:-.8px}.brand svg{width:33px;height:25px;fill:var(--green)}
+small,.micro,.tag,.legend,button,.counts,.track,.value,.scale,.interval,select,.readout,footer{font-family:var(--mono);font-weight:400}
+small,.micro,.tag,footer{font-size:11px;text-transform:uppercase;letter-spacing:1.3px;color:var(--dim)}
+.brand small{margin-left:10px;padding-left:21px;border-left:1px solid var(--line)}
+nav{gap:9px}button{font-size:13px;padding:10px 15px;border-radius:5px;color:var(--muted)}
+nav [aria-pressed=true]{color:var(--green)}.action,.tabs [aria-pressed=true],.action:hover{background:var(--green);color:var(--bg)}.action:hover{background:#acffc6}.action{margin-left:10px}
+.hero{display:grid;position:relative;grid-template-columns:1.06fr 1fr;align-items:center;gap:3%;padding:clamp(28px,4vh,58px) 0 26px;border-bottom:1px solid var(--line);overflow:hidden}
+.tag{display:flex;align-items:center;gap:10px;color:var(--green)}.tag:before{content:"";width:7px;height:7px;background:var(--green)}
+h1,h2,h3,p{margin:0}h1,h2,h3{line-height:1.15;letter-spacing:-.044em;font-weight:760}
+h1{font-size:clamp(30px,3.5vw,54px);margin:12px 0 11px}h1 i{color:var(--green);white-space:nowrap}
+.num{position:relative}.score{display:flex;align-items:flex-end;gap:20px;line-height:1;margin:11px 0 17px}
+#auc{font:500 clamp(80px,8.7vw,134px)/1 var(--mono);letter-spacing:-.058em;margin-left:-.055em;color:var(--green)}
+.aucText{padding-bottom:.5vw;display:grid;gap:4px}#ci{font:12px var(--mono);color:var(--muted)}.aucText b{font-size:clamp(21px,2.2vw,34px);letter-spacing:-.05em}
+.counts{font-size:clamp(12px,1.15vw,16px);gap:0;color:var(--muted)}.counts strong{font-weight:400;color:var(--ink)}.counts span+span:before{content:"/";color:#547566;padding:0 .9em}
+.statement{position:relative;z-index:1;max-width:490px;padding:6px 0 14px}.statement p{font-size:clamp(15px,1.24vw,18px);max-width:395px;line-height:1.55;color:#d0dfd5}.statement p b{color:white}
+.hero img{pointer-events:none;position:absolute;right:-2%;top:49%;transform:translateY(-50%);width:29%;max-height:128%;object-fit:contain;opacity:.75;mask-image:linear-gradient(90deg,transparent 3%,#0002 37%,#000 90%)}
+.tools{gap:16px;flex-wrap:wrap;margin:25px 0 20px}h2{font-size:clamp(24px,2.1vw,33px)}
+.tabs{padding:4px;border:1px solid var(--line);border-radius:7px;gap:2px}.tabs button{padding:7px 15px;font-size:12px}
+#switches{display:flex;gap:11px;flex-wrap:wrap;align-items:center}select{font-size:13px;border:1px solid var(--line);padding:10px 13px;border-radius:6px;background:var(--bg)}
+.graph{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(267px,1fr);gap:clamp(22px,3vw,49px)}
+.legend{gap:20px;color:var(--muted);font-size:12px;margin-bottom:12px;flex-wrap:wrap}.legend span{display:flex;align-items:center;gap:8px}.legend span:before,.mark{content:"";display:block;width:10px;height:10px;background:currentColor;border:1px solid currentColor}.legend span:first-child{color:var(--ice)}.legend span:nth-child(2){color:var(--green)}
+.legend span:nth-child(2):before,.mark.adjusted{border-radius:50%}.legend span:first-child:before,.mark.raw{background:var(--bg);border:2px solid}
+.mark.raw{border-color:var(--ice)}.legend em{margin-left:auto;font-style:normal;font-size:11px;color:var(--dim)}
+.axis,.crow{display:grid;grid-template-columns:165px 1fr 73px;gap:16px;padding:0 17px;align-items:center}
+.axis{height:27px}.scale,.track{position:relative;height:100%}.scale span{position:absolute;transform:translateX(-50%);font-size:11px;color:var(--muted)}
+.crow{width:100%;border-radius:0;height:77px;color:var(--ink);border-top:1px solid var(--line);text-align:left}
+.crow:last-child{border-bottom:1px solid var(--line)}.crow[aria-pressed=true]{background:var(--accent);box-shadow:inset 3px 0 var(--green)}
+.rowlabel{font:700 16px Manrope,sans-serif;letter-spacing:-.3px}.rowlabel span{display:block;font:11px var(--mono);color:var(--muted);margin-top:3px;letter-spacing:0}
+.tick{position:absolute;top:0;bottom:0;border-left:1px dashed #314c3f}
+.range{position:absolute;height:2px;top:33%;color:var(--ice);background:currentColor}.range.adjusted{top:66%;color:var(--green)}
+.range:before,.range:after{content:"";position:absolute;width:1px;height:10px;top:-4px;left:0;background:currentColor}.range:after{left:100%}
+.mark{position:absolute;width:12px;height:12px;top:1px;transform:translate(-50%,-50%);box-shadow:0 0 0 2px var(--bg)}
+.value{font-size:15px;text-align:right;color:var(--ice);line-height:1.65}.value b{display:block;color:var(--green);font-weight:400}
+#insight{border-left:1px solid var(--line);padding:5px 0 0 clamp(22px,2.55vw,41px)}
+.readout{color:var(--green);font-size:clamp(28px,2.7vw,39px);letter-spacing:-.045em;margin:9px 0 4px;line-height:1.28}.readout span{color:var(--ice)}
+#insight p,.note,article p,.other p{color:var(--muted);font-size:14px;line-height:1.58}.interval{font-size:12px;line-height:1.75;color:var(--muted);border-top:1px solid var(--line);padding-top:12px;margin-top:16px}.interval b{color:var(--ink);font-weight:400}
+.note{font-size:13px;margin-top:15px}.note b{color:var(--ink)}
+.other{display:grid;grid-template-columns:1fr 1fr;gap:6%;margin-top:30px;padding:29px 0;border-top:1px solid var(--line)}
+.other h3{font-size:22px;margin:10px 0}.other p{max-width:555px}
+footer{display:flex;justify-content:space-between;gap:24px;border-top:1px solid var(--line);padding:21px 0 31px;letter-spacing:.5px;flex-wrap:wrap}
+#numbers .tools{margin-top:36px}#numbers h2{margin:28px 0 18px}#numbers h3,#numbers h4{margin:36px 0 14px}
+#numbers p{margin:13px 0;max-width:1020px}.scroll{overflow:auto;margin:18px 0 27px;border:1px solid var(--line);border-radius:6px}
+table{width:100%;border-collapse:collapse;font:13px/1.6 var(--mono);text-align:left}
+td,th{padding:11px 15px;min-width:125px;border-bottom:1px solid var(--line);text-align:right!important}td:first-child,th:first-child{text-align:left!important;min-width:172px}
+th{color:var(--green);background:#10271c;font:650 14px Manrope,sans-serif}tr:hover{background:#10241c}td:last-child{color:var(--green)}.either{gap:12px;flex-wrap:wrap}
+#section{max-width:100%}#archive{margin:20px 0 46px}#numbers .tabs{width:fit-content}#deck{background:var(--bg);margin:auto;max-width:1550px}
+#deck img{display:block;width:100%;height:calc(100svh - 148px);object-fit:contain;cursor:pointer}.nav{border-top:1px solid var(--line);height:65px}
+#deck:fullscreen{padding:0 12px;max-width:none}#deck:fullscreen img{height:calc(100svh - 65px)}
+.nav button{border:1px solid var(--line)}.fx{gap:12px}
+@media(max-width:1050px){.page{width:93%}.graph{grid-template-columns:minmax(0,1.9fr) 270px;gap:22px}.axis,.crow{grid-template-columns:125px 1fr 53px;gap:12px;padding:0 12px}.legend{gap:12px}.hero img{opacity:.38}.brand small{display:none}.counts span+span:before{padding:0 6px}.score{gap:11px}.aucText #ci{font-size:11px}.rowlabel{font-size:14px}}
+@media(max-width:880px){.graph,.other{grid-template-columns:1fr}.other{gap:26px}.hero{grid-template-columns:1fr;gap:22px}.hero img{width:50%;opacity:.86;mask-image:linear-gradient(90deg,transparent,#000 86%)}.num{z-index:2}.statement{padding:0}.statement p{max-width:75%}.counts{font-size:14px}#insight{border:0;padding:0}.interval{margin-top:10px}.hero{padding:25px 0}.tools{gap:12px}.other{margin-top:23px}}
+@media(max-width:600px){header{height:63px}.brand{font-size:16px;gap:6px}.brand svg{width:22px}nav{gap:0}nav button,.nav button{padding:8px 8px;font-size:11px}.action{margin-left:4px}nav #overviewBtn{font-size:0}nav #overviewBtn:after{content:"Chart";font-size:11px}
+.page{width:92%}.hero img{width:54%;opacity:.5;right:-9%;top:35%}.score{margin:9px 0 12px}#auc{font-size:clamp(58px,18vw,90px)}.counts{font-size:11px;flex-wrap:wrap}.tag,.micro{font-size:10px;letter-spacing:.65px}
+h1{font-size:28px}.statement p{font-size:14px;max-width:100%}.hero{gap:16px;padding-bottom:19px}.tabs{width:100%;justify-content:space-between}.tabs button{flex:1;padding:8px 7px;font-size:12px}
+#switches{width:100%;gap:8px}.tabs button{white-space:nowrap}.axis,.crow{grid-template-columns:93px 1fr 48px;gap:12px;padding:0 7px}h2{font-size:22px;text-wrap:balance}.rowlabel{font-size:13px}.rowlabel span,.scale span{font-size:10px}.crow{height:75px}.value{font-size:13px;line-height:1.9}.legend{font-size:11px;margin:0 0 15px}.legend em{margin-left:0}.axis{height:21px}.graph{gap:17px}.mark{width:10px;height:10px}.tools{margin:18px 0 14px}footer{font-size:10px;gap:10px}
+#deck img{height:auto;max-height:calc(100svh - 128px)}.nav{height:61px}.fx{gap:5px}td,th{padding:9px 11px;font-size:11px}td:first-child,th:first-child{min-width:119px}
+}
+</style>
+</head>
+<body>
+<div class="page">
+<header>
+<div class="brand"><svg aria-hidden="true" viewBox="0 0 32 24"><path d="M0 0h6v3h5v4h3v3h4V7h3V3h5V0h6v8h-4v4h-5v2h4v3h3v6h-8v-3h-4v-4h-4v4h-4v3H2v-6h3v-3h4v-2H4V8H0Z"/></svg>Interleave<small>Apart Research / Agent Attribution</small></div>
+<nav aria-label="Views"><button id="overviewBtn" data-view="overview" aria-pressed="true">Overview</button><button data-view="numbers" aria-pressed="false">All numbers</button><button class="action" data-view="deck">▶ Present</button></nav>
+</header>
+<main>
+<section id="overview">
+<div class="hero">
+<img src="data:image/png;base64,@@WING@@" alt="">
+<div class="num" aria-live="polite">
+<div class="tag" id="cohort"></div>
+<div class="score"><strong id="auc"></strong><div class="aucText"><b>AUROC</b><span id="ci"></span></div></div>
+<div class="counts" id="counts"></div>
+</div>
+<div class="statement"><div class="micro">Runoscope + Interleave</div><h1>A pause is <i>not a person.</i></h1>
+<p>Tool timing and input length help us spot <b>when a message arrived.</b> The clock alone can’t tell us who sent it or whether it changed the plan.</p></div>
+</div>
+<div class="tools">
+<h2 id="chartTitle">How well did timing work?</h2>
+<div id="switches">
+<div class="tabs" id="metric" role="group" aria-label="Graph metric">
+<button data-key="auroc" aria-pressed="true">AUROC</button><button data-key="precision_90">P@90</button><button data-key="precision_80">P@80</button><button data-key="precision_60">P@60</button>
+</div>
+<select id="rule" aria-label="Message rule"><option value="primary">Primary labels</option><option value="refined">Refined labels</option></select>
+</div>
+</div>
+<div class="graph">
+<div>
+<div class="legend"><span>Raw pause</span><span>Adjusted pause</span><em>Lines show 95% intervals</em></div>
+<div class="axis"><div></div><div class="scale" id="scale"></div></div>
+<div id="plot" role="group" aria-label="Select a session group"></div>
+</div>
+<aside id="insight" aria-live="polite"></aside>
+</div>
+<p class="note" id="explain"></p>
+<div class="other">
+<div><div class="tag">Local review / Runoscope</div><h3>What should an investigator check?</h3><p>Verify the recording against its signed receipt. Check the paired tool log’s fingerprint and timestamps. Interleave subtracts expected writing time from each gap and flags long delays for review. The receipt can’t establish who acted.</p></div>
+<div><div class="tag">Separate experiment / Trace Commons</div><h3 id="unclear"></h3><p id="content"></p></div>
+</div>
+<footer><span>Rohith A &nbsp; + &nbsp; Anand B &nbsp; + &nbsp; Krishang Zinzuwadia</span><span>SWE-chat · Claude Code · 1,000 session bootstrap draws</span></footer>
+</section>
+<section id="numbers" hidden>
+<div class="tools"><h2>Results and intervals</h2><div class="either">
+<select aria-label="Choose results section" id="section"><option value="full">SWE-chat · All timing metrics</option>@@OPTIONS@@</select>
+<button class="action" id="csv">↓ Timing CSV</button></div></div>
+<div id="full">
+<div class="either"><div class="tabs" role="group" aria-label="Table message rule" id="labels"><button data-rule="primary">Primary labels</button><button data-rule="refined">Refined labels</button></div><div class="micro">95% intervals · session bootstrap</div></div>
+<p id="tableCaption"></p><div id="tableBox" tabindex="0" class="scroll"></div>
+</div>
+<div id="archive">@@TABLES@@</div>
+</section>
+<section id="deck" hidden aria-label="Presentation">
+<div id="frames">@@SLIDES@@</div>
+<div class="nav"><button id="back">← Results</button><div class="fx"><button id="prev" aria-label="Previous slide">←</button><span class="micro" id="counter" aria-live="polite"></span><button id="next" aria-label="Next slide">→</button></div><button id="fs">Full screen</button></div>
+</section>
+</main>
+</div>
+<script>
+"use strict";
+const data=@@DASH@@;
+const $=id=>document.getElementById(id), all=q=>Array.from(document.querySelectorAll(q));
+const names=["Registered primary","New cohort","Pooled · descriptive"],short=["Registered","New cohort","Pooled"];
+let index=2,rule="primary",metric="auroc",slide=0;
+const fixed=(v,n=3)=>Number(v).toFixed(n),pct=(v,d=1)=>fixed(v*100,d)+"%",num=v=>v.toLocaleString("en-US");
+const ci=(d,k,fmt=fixed)=>{const c=d.ci95[k];return fmt(c.low)+"–"+fmt(c.high)};
+const signed=v=>(v>=0?"+":"")+fixed(v*100,1);
+const chosen=(btn,v)=>btn.setAttribute("aria-pressed",String(v));
+const groups=()=>data.series.map(row=>row[rule]);
+const words=()=>rule==="primary"?"Primary labels include some automated messages.":"Refined labels filter known automated messages, including task notifications.";
+function render(focus=false){
+ const rows=groups(),d=rows[index],p=d.point,auc=metric==="auroc",fmt=auc?v=>fixed(v):v=>pct(v),target=auc?90:Number(metric.split("_")[1]);
+ $("cohort").textContent="SWE-chat  /  "+names[index]+"  /  Adjusted";
+ $("auc").textContent=fixed(p.residual_auroc);
+ $("ci").textContent="95% CI "+ci(d,"residual_auroc",x=>fixed(x));
+ $("counts").innerHTML=[[d.sessions,"sessions"],[d.gaps,"gaps"],[d.positives,"positive gaps"]].map(([n,s])=>"<span><strong>"+num(n)+"</strong> "+s+"</span>").join("");
+ $("chartTitle").textContent=auc?"How well did timing work?":"Precision at "+target+"% recall";
+ $("rule").value=rule;
+ all("[data-key]").forEach(b=>chosen(b,b.dataset.key===metric));
+ all("[data-rule]").forEach(b=>chosen(b,b.dataset.rule===rule));
+ const ticks=auc?[.97,.98,.99,1]:[.4,.6,.8,1];
+ const pos=v=>(v-ticks[0])/(1-ticks[0])*100+"%";
+ $("scale").innerHTML=ticks.map(t=>'<span style="left:'+pos(t)+'">'+(auc?fixed(t,2):pct(t,0))+'</span>').join("");
+ $("plot").replaceChildren();
+ rows.forEach((r,i)=>{
+   const button=document.createElement("button");
+   const fields=["gap_"+metric,"residual_"+metric];
+   const summary=fields.map((k,j)=>(j?"Adjusted":"Raw")+" "+fmt(r.point[k])+" (95% CI "+ci(r,k,fmt)+")").join(". ");
+   button.className="crow";button.title=summary;chosen(button,i===index);
+   button.setAttribute("aria-label",r.sessions+" sessions. "+names[i]+". "+summary);
+   const lines=fields.map((k,j)=>{
+     const {low,high}=r.ci95[k],v=r.point[k],cls=j?"adjusted":"raw";
+     if(low<ticks[0]||high>1||v<low||v>high)throw Error("Chart domain does not cover interval");
+     return '<span class="range '+cls+'" style="left:'+pos(low)+';right:calc(100% - '+pos(high)+')"><i class="mark '+cls+'" style="left:'+100*(v-low)/(high-low)+'%"></i></span>';
+   }).join("");
+   button.innerHTML='<span class="rowlabel">'+num(r.sessions)+' sessions<span>'+short[i]+'</span></span><span class="track">'+ticks.map(t=>'<i class="tick" style="left:'+pos(t)+'"></i>').join("")+lines+'</span><span class="value">'+fmt(r.point[fields[0]])+'<b>'+fmt(r.point[fields[1]])+'</b></span>';
+   button.onclick=()=>{index=i;render(true)};
+   $("plot").append(button);
+ });
+ if(focus)$("plot").children[index].focus({preventScroll:true});
+ const k="precision_"+target,raw="gap_"+k,adj="residual_"+k;
+ const delta=target===90?p.delta_precision_90:p[adj]-p[raw];
+ $("insight").innerHTML='<div class="tag">'+d.sessions+' sessions / '+target+'% recall</div><div class="readout"><span>'+pct(p[raw])+'</span> → '+pct(p[adj])+'</div><p>Adjusting for writing time raised precision by <b>'+fixed(100*delta,1)+' percentage points</b> at this recall target.</p><div class="interval"><b>95% intervals</b><br>Raw &nbsp; &nbsp; &nbsp; '+ci(d,raw,x=>pct(x))+'<br>Adjusted &nbsp;'+ci(d,adj,x=>pct(x))+(target===90?'<br>Gain &nbsp; &nbsp; &nbsp;'+ci(d,"delta_precision_90",signed)+' pp':'')+'</div>';
+ $("explain").innerHTML=(auc?"<b>AUROC measures ranking.</b> A score of 0.5 is chance and 1.0 is perfect. The axis is zoomed.":"<b>Precision</b> is the share of flags that contained a delivery. Each method uses its own threshold to reach the target recall.")+" "+words()+" Select a row to inspect its results.";
+ const c=data.content,ct=c.counts;
+ $("unclear").textContent=ct.unclear+" of "+ct.gaps+" cases stayed unclear.";
+ $("content").textContent="A model compared the real message with “continue.” It classified "+ct.steering+" cases as steering and "+ct.go_ahead+" as a go-ahead. Timing did not reliably distinguish those groups (AUROC "+fixed(c.point.auroc)+", 95% CI "+ci(c,"auroc",x=>fixed(x))+").";
+ table();
+}
+const metrics=[
+ ["gap_auroc","Raw AUROC"],["residual_auroc","Adjusted AUROC"],
+ ...[90,80,60].flatMap(n=>[["gap_precision_"+n,"Raw precision at "+n+"% recall","%"],["residual_precision_"+n,"Adjusted precision at "+n+"% recall","%"]]),
+ ["delta_precision_90","Paired gain at 90% recall","pp"],
+ ...[5,10,15,20].flatMap(n=>[["label0_under_"+n,"No delivery · under "+n+" s","%"],["label1_under_"+n,"Delivery · under "+n+" s","%"]]),
+ ["original_s","Original time without delivery","s"],
+ ...[["reply","Reply latency"],["full_gap","Full positive gap"]].flatMap(([k,label])=>[
+ [k+"_q05_s",label+" · 5th percentile","s"],[k+"_floor_s",label+" · time after floor","s"],[k+"_floor_ratio",label+" · floor multiple","×"],
+ [k+"_sample_s",label+" · time after random padding","s"],[k+"_sample_ratio",label+" · random multiple","×"]])
+];
+function table(){
+ const rows=groups(),values=[["Sessions",...rows.map(x=>num(x.sessions))],["Total gaps",...rows.map(x=>num(x.gaps))],["Positive gaps",...rows.map(x=>num(x.positives))]];
+ for(const [k,label,unit] of metrics){
+   const f=v=>unit==="%"?pct(v,k.startsWith("label")?2:1):unit==="pp"?signed(v)+" pp":unit==="×"?fixed(v,2)+"×":unit==="s"?num(Number(v.toFixed(2)))+" s":fixed(v);
+   values.push([label,...rows.map(x=>f(x.point[k])+"<br><small>"+ci(x,k,f)+"</small>")]);
+ }
+ $("tableCaption").textContent=words()+" The first 250 sessions were the registered primary evaluation. We registered the next 500 after seeing the first result. The pooled result is descriptive. Precision uses thresholds selected separately on each curve.";
+ $("tableBox").innerHTML='<table><thead><tr><th>SWE-chat</th>'+names.map((n,i)=>"<th>"+rows[i].sessions+" · "+n+"</th>").join("")+"</tr></thead><tbody>"+values.map(line=>"<tr>"+line.map(v=>"<td>"+v+"</td>").join("")+"</tr>").join("")+"</tbody></table>";
+}
+function csv(){
+ const lines=["# "+data.canary,"cohort,rule,sessions,gaps,positive_gaps,metric,point,low_95,high_95,valid_draws"];
+ data.series.forEach((g,i)=>{for(const [l,d] of Object.entries(g))for(const [key,x] of Object.entries(d.point)){
+  const c=d.ci95[key];
+  lines.push([names[i],l,d.sessions,d.gaps,d.positives,key,x,c.low,c.high,c.valid].join(","));
+ }});
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([lines.join("\r\n")+"\r\n"],{type:"text/csv;charset=utf-8"}));a.download="Interleave-timing.csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+function section(){
+ $("full").hidden=$("section").value!=="full";
+ all("#archive article").forEach((a,i)=>a.hidden=$("section").value!==String(i));
+}
+function view(name){
+ if(document.fullscreenElement&&name!=="deck")document.exitFullscreen();
+ for(const id of ["overview","numbers","deck"])$(id).hidden=id!==name;
+ all("[data-view]").forEach(x=>chosen(x,x.dataset.view===name));
+ if(name==="deck")frame(slide);
+ window.scrollTo(0,0);
+}
+const frames=all("#frames img");
+function frame(n){
+ slide=Math.max(0,Math.min(n,frames.length-1));frames.forEach((el,i)=>el.hidden=i!==slide);
+ $("back").textContent=slide===3?"View chart":"← Results";
+ $("counter").textContent=(slide+1)+" / "+frames.length;
+ $("prev").disabled=slide===0;$("next").disabled=slide===frames.length-1;
+}
+all("[data-view]").forEach(x=>x.onclick=()=>view(x.dataset.view));
+all("[data-key]").forEach(x=>x.onclick=()=>{metric=x.dataset.key;render()});
+all("[data-rule]").forEach(x=>x.onclick=()=>{rule=x.dataset.rule;render()});
+$("rule").onchange=e=>{rule=e.target.value;render()};
+$("section").onchange=section;$("csv").onclick=csv;
+$("prev").onclick=()=>frame(slide-1);$("next").onclick=()=>frame(slide+1);
+$("frames").onclick=e=>{const rect=e.target.getBoundingClientRect();frame(slide+(e.clientX-rect.left<rect.width*.33?-1:1))};
+$("back").onclick=()=>{
+ if(slide===3){metric="auroc";rule="primary";index=2;render()}
+ view("overview")
+};
+if(!document.fullscreenEnabled)$("fs").hidden=true;
+$("fs").onclick=()=>document.fullscreenElement?document.exitFullscreen():$("deck").requestFullscreen();
+document.onfullscreenchange=()=>$("fs").textContent=document.fullscreenElement?"Exit full screen":"Full screen";
+document.addEventListener("keydown",e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey||$("deck").hidden)return;
+ if(e.key==="Escape"&&!document.fullscreenElement)view("overview");
+ if(e.key==="Home")frame(0);
+ if(e.key==="End")frame(frames.length-1);
+ if(e.key==="ArrowRight"||e.key==="PageDown"||e.key===" "){e.preventDefault();frame(slide+1)}
+ if(e.key==="ArrowLeft"||e.key==="PageUp"){e.preventDefault();frame(slide-1)}
+});
+render();section();frame(0);
+</script>
+<!--
+@@LICENSES@@
+-->
+</body>
+</html>
