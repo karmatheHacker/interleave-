@@ -1,0 +1,16 @@
+{
+  "name": "interleave",
+  "version": "0.1.0",
+  "private": true,
+  "bin": {
+    "interleave": "./cli/bin/interleave.mjs"
+  },
+  "scripts": {
+    "interleave": "node cli/bin/interleave.mjs",
+    "web": "npm --prefix frontend run dev",
+    "web:build": "npm --prefix frontend run build"
+  },
+  "devDependencies": {
+    "interleave-cli": "file:./cli"
+  }
+}

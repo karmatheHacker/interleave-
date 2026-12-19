@@ -1,0 +1,52 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+*.log
+npm-debug.log*
+
+# Rust engine build artifacts
+engine/target/
+
+# Compiled Go CLI binary (rebuilt automatically on run or via `make build`)
+cli/bin/interleave-tui
+cli/bin/interleave-tui.exe
+
+# Python virtual environments & caches
+.venv/
+analysis/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+.mplconfig/
+
+# Local runtime state, traces, keys & secrets (NEVER commit!)
+.cache/
+.raw/
+.interleave/
+.runoscope/
+.hackathon/
+.env
+.env.*
+*.jsonl
+*.runo.html
+*.ed25519
+*.pub
+secrets.json
+profile.json
+
+# Generated demo artifacts & previews
+docs/guide/out/
+docs/paper/preview*.png
+docs/site/assets/fonts/
+docs/site/type/*/*.ttf
+assets/fonts/
