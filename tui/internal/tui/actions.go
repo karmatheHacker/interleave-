@@ -543,6 +543,34 @@ func (a *App) dispatchSlashCommand(raw string) (tea.Model, tea.Cmd) {
 			return runDataCorruptionDemo(a.runoscopeBin, a.homeDir, emit)
 		})
 
+	case "/demo-skill-phishing":
+		return a, a.startStreamAction("/demo-skill-phishing", func(emit func(string)) (string, string, error) {
+			return runSkillPhishingDemo(emit)
+		})
+
+	case "/skill-scan":
+		return a, a.startStreamAction("/skill-scan", func(emit func(string)) (string, string, error) {
+			lockPath := filepath.Join(a.homeDir, "skills.lock.json")
+			rep := ScanSkillsDir(a.workspace, lockPath)
+			printSkillScanReport(rep, emit)
+			if rep.Safe() {
+				return fmt.Sprintf("skills clean · %d scanned · %d tok", rep.TotalSkills, rep.TotalSkillTokens), "", nil
+			}
+			return fmt.Sprintf("quarantined %d poisoned skill(s)", rep.QuarantinedCount), "", nil
+		})
+
+	case "/bench":
+		return a, a.startStreamAction("/bench", func(emit func(string)) (string, string, error) {
+			calls := loadBenchmarks(a.homeDir)
+			if len(calls) == 0 {
+				runBenchmarkDemo(emit)
+				return "benchmark demo shown · live turns auto-logged", "", nil
+			}
+			s := SummarizeBenchmarks(calls)
+			printBenchmarkReport(s, emit)
+			return fmt.Sprintf("%d calls · %d tok · $%.5f", s.TotalCalls, s.TotalTokens, s.TotalCostUSD), "", nil
+		})
+
 	case "/integrity":
 		return a, a.startStreamAction("/integrity", func(emit func(string)) (string, string, error) {
 			rep := AuditAndRecoverStore(a.homeDir, "", true)

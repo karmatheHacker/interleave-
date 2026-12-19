@@ -241,9 +241,17 @@ func (a *App) updatePrompt(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if rec != nil {
 				a.sessions = append([]SessionRecord{*rec}, a.sessions...)
 				t.TraceID = rec.ID
+				auditStart := time.Now()
 				verdict := a.runAutoAudit(t.Prompt, t.Lines, rec, msg.ev.delta, msg.ev.elapsed)
+				auditElapsed := time.Since(auditStart)
 				t.Audit = &verdict
 				t.ShowTraced = (a.chat.turnSeq%3 == 1)
+				agentName := "agent"
+				if a.profile != nil && a.profile.Agent != "" {
+					agentName = a.profile.Agent
+				}
+				ctxTok := EstimateTokens(strings.Join(msg.ev.delta.DiffPreview, "\n"))
+				RecordCallBenchmark(a.homeDir, agentName, t.Prompt, ctxTok, t.Lines, msg.ev.elapsed, auditElapsed, msg.ev.delta.TotalChanged(), len(verdict.Issues))
 				a.chat.pinBottom = true
 				if len(verdict.Issues) > 0 {
 					return a, a.showToast(fmt.Sprintf("%d issue(s) flagged", len(verdict.Issues)), toastWarn, toastLong)
