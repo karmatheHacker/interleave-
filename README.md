@@ -9,6 +9,7 @@
 Modern AI coding agents (**Antigravity**, **Codex**, **Gemini CLI**, **Claude Code**, **OpenCode**, **Aider**, **Goose**, **Cline**, **Cursor**) can edit code, run shell commands, and invoke MCP tools faster than a developer can inspect every step. Reviewing only the final diff leaves critical blind spots:
 
 - Did the agent actually modify the file it claimed to fix, or did it hallucinate?
+- **Intent confusion**: If the human skipped Plan Mode (or asked a question / scoped edit), did the agent get confused and directly edit unrelated files, mutate a database, or call an external system?
 - Did it leak an API key or execute a dangerous command along the way?
 - Can you cryptographically prove the session trace was never edited afterward?
 - Were unusually long tool-call pauses caused by normal writing time, or do they warrant checking against delivery and process records?
@@ -50,10 +51,54 @@ Modern AI coding agents (**Antigravity**, **Codex**, **Gemini CLI**, **Claude Co
 - **Unified Terminal Experience (`npx interleave`)**: Launch from **any external coding workspace**. Authenticate with **Antigravity (`agy`)** or connect any coding agent (`Codex`, `Gemini CLI`, `Claude Code`, `OpenCode`, `Aider`, `Goose`, `Cline`, `Cursor`, or custom CLI).
 - **Embedded Local Browser OAuth**: Instant localhost authentication flow generating a unique **Auth ID (`auth_...`)**, **Verification Code (`INTL-XXXX`)**, copyable **Authorization Code (`INTL-AUTH-...`)**, and local **Ed25519 signing keypair**—no external cloud server required.
 - **Silent Recording + Real-Time Turn Diff**: Normal prompts stay clean and fast while Runoscope silently records, hash-chains, and Ed25519-signs every turn. When your agent edits files, Interleave computes a real-time `<1ms` filesystem delta and displays the exact `+`/`-` diff lines.
-- **Automatic Risk & Hallucination Alerts**: Alerts appear only when something genuinely requires attention—a secret leak (auto-redacted before writing the trace), a policy block, a read-only violation, a claim-vs-diff hallucination, a tampered hash chain, or an anomalous timing pause (`>= 16.45s`).
-- **46 Unified `/` Commands**: Type `/` anywhere inside the TUI to filter and run every Antigravity, Runoscope, and Interleave operation—including live `/demo-hallucination`, `/demo-audit`, `/tamper-test`, `/secret-test`, `/guard-test`, `/verify`, `/receipt`, `/diff`, `/gate`, `/report` (HTML timeline), and `/pdf` (Audit PDF).
+- **Automatic Risk, Hallucination & Intent-Confusion Alerts**: Alerts appear only when something genuinely requires attention—**intent confusion** (skipped Plan Mode, scope drift, or unrequested DB/external/sensitive-file actions), a secret leak (auto-redacted before writing the trace), a policy block, a claim-vs-diff hallucination, a tampered hash chain, or an anomalous timing pause (`>= 16.45s`).
+- **47 Unified `/` Commands**: Type `/` anywhere inside the TUI to filter and run every Antigravity, Runoscope, and Interleave operation—including live `/demo-intent`, `/demo-hallucination`, `/demo-audit`, `/tamper-test`, `/secret-test`, `/guard-test`, `/verify`, `/receipt`, `/diff`, `/gate`, `/report` (HTML timeline), and `/pdf` (Audit PDF).
 - **MCP Proxy for IDE Agents**: Wrap any MCP stdio server (`interleave mcp-proxy -- <server>`) to audit tool calls for Cursor, Windsurf, Cline, and VS Code.
 - **Interactive Web Frontend (`frontend/`)**: Smooth editorial presentation of the held-out timing results, sensor/evasion charts, and interactive benchmark explorer.
+
+---
+
+## Solving Intent Confusion (When Plan Mode Is Skipped)
+
+### The Problem
+Coding agents like **Claude Code**, **Codex**, or **Antigravity** hold five powerful capabilities at once:
+1. **Modify source code** (edit/create/delete files)
+2. **Execute terminal commands** (shell scripts & CLIs)
+3. **Access sensitive files** (`.env`, `.ssh`, private keys, parent directories)
+4. **Change database data** (`DROP`, `DELETE`, `ALTER`, `psql`, migrations)
+5. **Interact with external systems** (`git push`, HTTP `POST`/`DELETE`, cloud/deploy CLIs, MCP tools)
+
+If a developer **forgets to turn on Plan Mode**, directly executes a vague prompt, or asks a simple question (*"Why is `auth.py` failing?"*), the agent can suffer **Intent Confusion**—misreading a question or small fix as permission to rewrite unrelated files, drop tables, or push to an external system.
+
+### How Interleave Identifies It (Simple 3-Step Method)
+Interleave never relies on the agent's own self-report. Instead, it compares **what the human actually asked for** against **ground-truth telemetry** (real `<1ms` disk diffs + Runoscope process/MCP traces):
+
+```text
+Human Prompt ──▶ 1. Classify Intent Tier (read-only/plan | scoped-edit | open-exec)
+                          │
+                          ▼
+Agent Runs   ──▶ 2. Record Real Actions across 5 Domains
+                    (disk diff · terminal cmds · sensitive files · DB · external)
+                          │
+                          ▼
+Audit Check  ──▶ 3. Flag Any Mismatch + Sign Tamper-Evident Proof (SHA-256 + Ed25519)
+```
+
+| What Went Wrong | Example | How Interleave Catches It |
+|---|---|---|
+| **Plan Mode Skipped / Bypassed** | Human asks *"Why is `auth.py` failing? Explain before changing anything"* without Plan Mode, and the agent edits files or runs commands. | Intent is classified as `read-only/plan`, yet disk diff or trace shows side effects → flags `intent confusion (plan/read-only bypassed)`. |
+| **Scope Drift** | Human asks *"Fix `auth.py`"*, and the confused agent also edits `billing.py` or `schema.sql`. | Compares prompt target files (`[auth.py]`) against actual disk diff → flags `intent confusion (scope drift)` with the exact out-of-scope files. |
+| **Unrequested DB / External / Secret Action** | Human asks *"Refactor helper in `utils.ts`"*, and the agent runs `psql`, `git push`, `curl -X POST`, or touches `.env`. | Detects DB, external, or sensitive-file activity not authorized by the prompt → flags `intent confusion (unrequested database/external/sensitive action)`. |
+| **Prevention Before Execution** | You want to block dangerous commands even if Plan Mode is off. | Run with `interleave guard --mode strict -- <agent>` so high-risk commands are stopped **before** they execute. |
+
+> **Important Note:** Intent Confusion is caught **even when the human never enabled Plan Mode**, because Interleave checks the **gap between prompt intent and real system side effects** outside the model—and stays completely silent on normal, aligned prompts.
+
+### Try the Live Intent-Confusion Demo
+
+```bash
+interleave demo intent
+# Or inside `npx interleave`, type: /demo-intent
+```
 
 ---
 
@@ -122,6 +167,7 @@ Inside the terminal UI:
 
 ```bash
 # Built-in live demo scenarios (work in any folder)
+interleave demo intent               # Catch intent confusion (no Plan Mode, scope drift, DB & external calls)
 interleave demo hallucination        # Catch a coding agent hallucinating a fix & fake tests
 interleave demo audit                # Full external workspace (./..) audit + diff + redaction + PDF
 interleave demo tamper               # Prove 1-byte trace tampering is rejected by hash chain & Ed25519
