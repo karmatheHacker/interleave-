@@ -1,0 +1,13 @@
+# Standard rates, USD per million tokens. The Job 2 ceiling includes both pilots.
+cap_usd = 15.0
+fast = "gpt-4.1-mini-2025-04-14"
+strong = "gpt-4.1-2025-04-14"
+workers = 5
+[rates."gpt-4.1-mini-2025-04-14"]
+input = 0.40
+cached = 0.10
+output = 1.60
+[rates."gpt-4.1-2025-04-14"]
+input = 2.00
+cached = 0.50
+output = 8.00

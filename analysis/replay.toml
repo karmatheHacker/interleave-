@@ -1,0 +1,30 @@
+# Only the dev gate can run. This ceiling also covers unresolved requests.
+cap_usd = 40.0
+twin = "gpt-4.1-mini-2025-04-14"
+judge = "gpt-4.1-mini-2025-04-14"
+samples = 5
+temperature = 1.0
+twin_tokens = 140
+judge_tokens = 120
+seed = 20261214
+gate_groups = 50
+workers = 3
+
+[rates."gpt-4.1-mini-2025-04-14"]
+input = 0.40
+cached = 0.10
+output = 1.60
+
+[comparison]
+workers = 5
+samples = 3
+objective_tokens = 400
+verdict_tokens = 96
+novelty_tokens = 300
+strong_twin = "gpt-6.3-astra"
+strong_limit_usd = 5.0
+
+[rates."gpt-6.3-astra"]
+input = 8.00
+cached = 0.40
+output = 40.00

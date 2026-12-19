@@ -1,0 +1,26 @@
+[project]
+name = "interleave"
+version = "0.1.0"
+description = "Detecting message arrivals from tool-call timing in Claude Code sessions"
+requires-python = "==3.13.*"
+dependencies = [
+    "huggingface-hub==2.6.0",
+    "matplotlib==3.11.1",
+    "numpy==2.4.3",
+    "polars>=1.30,<2",
+    "tiktoken==0.12.0",
+]
+
+[tool.uv]
+package = false
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true
+
+[dependency-groups]
+dev = [
+    "defusedxml==0.7.1",
+    "openpyxl==3.1.5",
+]
