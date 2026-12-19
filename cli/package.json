@@ -1,0 +1,12 @@
+{
+  "name": "interleave-cli",
+  "version": "0.1.0",
+  "description": "Terminal CLI for Interleave + Runoscope: authenticate, wrap any coding agent in any workspace, sign traces, and stream logs to the live dashboard.",
+  "type": "module",
+  "bin": {
+    "interleave": "./bin/interleave.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
