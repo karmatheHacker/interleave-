@@ -1,0 +1,8 @@
+node_modules
+dist
+*.local
+.DS_Store
+# licensed display fonts stay local; the OFL digits cut is fine to commit
+public/assets/fonts/*
+!public/assets/fonts/bagh-digits.woff2
+!public/assets/fonts/bagh-digits-OFL.txt

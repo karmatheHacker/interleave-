@@ -1,0 +1,296 @@
+/* Fonts: UT Bagh Display (titles, headings) · Astrel Madesly (taglines)
+   Both are personal/demo licenses. See README before publishing. */
+@font-face {
+  font-family: "UT Bagh Display";
+  src: url("/assets/fonts/ut-bagh-display.otf") format("opentype");
+  font-weight: 400;
+  font-display: swap;
+}
+/* UT Bagh has no numerals: a heavy condensed Archivo cut (OFL) fills in 0–9 */
+@font-face {
+  font-family: "Bagh Digits";
+  src: url("/assets/fonts/bagh-digits.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0030-0039;
+}
+@font-face {
+  font-family: "Astrel Madesly";
+  src: url("/assets/fonts/astrel-madesly.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+
+:root {
+  /* Type */
+  --font-display: "UT Bagh Display", "Bagh Digits", "Arial Black", "Helvetica Neue", Impact, sans-serif;
+  --font-tagline: "Astrel Madesly", "Didot", "Bodoni 72", Georgia, serif;
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* Surfaces */
+  --scrim-gradient: linear-gradient(180deg, rgba(0, 0, 0, 0.12) 0%, rgba(0, 0, 0, 0.45) 60%, rgba(0, 0, 0, 0.65) 100%);
+  /* Soft pool of shade behind the text block, so thin tagline strokes survive bright flower clusters */
+  --scrim-focus: radial-gradient(ellipse 78% 46% at 50% 48%, rgba(0, 0, 0, 0.42) 0%, rgba(0, 0, 0, 0.18) 55%, rgba(0, 0, 0, 0) 100%);
+  --text-primary: #ffffff;
+  --text-secondary: rgba(255, 255, 255, 0.9);
+
+
+  /* Effects */
+  --title-shadow: 0 4px 32px rgba(0, 0, 0, 0.45);
+  --ease: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --transition: background-color 200ms var(--ease), border-color 200ms var(--ease), transform 200ms var(--ease), color 200ms var(--ease);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body { margin: 0; }
+
+body {
+  background: #0a0a0a;
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3, h4 { font-family: var(--font-display); font-weight: 400; }
+
+/* ---------- Hero ---------- */
+.hero {
+  position: relative;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100svh;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+}
+
+.hero__bg,
+.hero__bg img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.hero__bg { z-index: 0; will-change: transform; }
+.hero__bg img {
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+.hero__scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--scrim-focus), var(--scrim-gradient);
+  pointer-events: none;
+}
+
+.hero__content {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  max-width: 1400px;
+  padding: 6rem 2rem;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translateY(-2vh);      /* optical centre sits a touch above the geometric one */
+  perspective: 1200px;
+}
+
+.hero__headline {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.hero__letter {
+  display: inline-block;
+  will-change: transform, filter, opacity;
+}
+
+.hero__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 400;                          /* face is already black-weight; avoid faux bold */
+  font-size: clamp(4rem, 20vw, 14.25rem);
+  line-height: 0.9;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+  text-shadow: var(--title-shadow);
+  /* Trim the font's built-in descender space so the gap to the tagline is what we set */
+  text-box: trim-both cap alphabetic;
+}
+@supports not (text-box: trim-both cap alphabetic) {
+  .hero__title { margin-top: -0.06em; margin-bottom: -0.14em; }
+}
+
+.hero__tagline {
+  margin: clamp(1.5rem, 2.4vw, 2.25rem) auto 0;
+  max-width: none;
+  font-family: var(--font-tagline);
+  font-weight: 500;
+  font-size: clamp(1rem, 2.15vw, 1.6rem);   /* scales with width so one line always fits */
+  line-height: 1.35;
+  color: var(--text-secondary);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55), 0 2px 18px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+}
+
+/* ---------- ASCII garden depth layer ---------- */
+.hero__garden {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  display: block;
+}
+
+/* ---------- CTAs: liquid glass ---------- */
+.hero__ctas {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 1.1rem;
+  margin-top: clamp(2.75rem, 6vh, 4rem);
+}
+
+.glass-defs { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
+
+.glass {
+  --light: 0deg;              /* angle toward the light source (pointer) */
+  --mx: 50%;
+  --my: -40%;
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 184px;
+  min-height: 56px;
+  padding: 0 1.9rem;
+  border-radius: 999px;
+  color: #fff;
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  text-decoration: none;
+  background: transparent;
+  /* depth: lifted off the page, with thickness inside */
+  box-shadow:
+    0 14px 34px -10px rgba(0, 0, 0, 0.55),
+    0 2px 6px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.55),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.16),
+    inset 0 -12px 18px -12px rgba(255, 255, 255, 0.22),
+    inset 0 10px 16px -12px rgba(255, 255, 255, 0.28);
+  -webkit-tap-highlight-color: transparent;
+  will-change: transform;
+}
+
+.glass > span { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+
+/* body tint: clear glass dims a busy backdrop just enough to hold white text */
+.glass__tint { z-index: -1; background: rgba(24, 14, 17, 0.16); transition: background-color 300ms var(--ease); }
+.glass:not([data-refract]) .glass__tint { background: rgba(24, 14, 17, 0.28); }
+.glass--tinted .glass__tint {
+  background: linear-gradient(180deg, rgba(222, 122, 144, 0.5), rgba(173, 52, 87, 0.52));
+}
+.glass:hover .glass__tint { background: rgba(255, 255, 255, 0.07); }
+.glass--tinted:hover .glass__tint { background: linear-gradient(180deg, rgba(232, 140, 160, 0.56), rgba(186, 62, 98, 0.58)); }
+
+/* reflection: a curved band of sky across the upper half that tilts toward the light */
+.glass__sheen {
+  z-index: 1;
+  background:
+    radial-gradient(120% 90% at 50% -38%, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.1) 46%, rgba(255, 255, 255, 0) 62%),
+    radial-gradient(90% 60% at 50% 140%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 60%);
+  mix-blend-mode: screen;
+  opacity: 0.9;
+}
+
+/* specular hotspot under the pointer */
+.glass__spec {
+  z-index: 2;
+  background: radial-gradient(circle at var(--mx) var(--my), rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.08) 28%, rgba(255, 255, 255, 0) 52%);
+  mix-blend-mode: soft-light;
+  opacity: 0;
+  transition: opacity 260ms var(--ease);
+}
+.glass:hover .glass__spec { opacity: 1; }
+
+/* rim light: brightest on the side facing the light, a fainter bounce on the far side */
+.glass__rim {
+  z-index: 3;
+  padding: 1.3px;
+  background: conic-gradient(from var(--light),
+    rgba(255, 255, 255, 0.95) 0deg,
+    rgba(255, 255, 255, 0.28) 55deg,
+    rgba(255, 255, 255, 0.06) 110deg,
+    rgba(255, 255, 255, 0.5) 180deg,
+    rgba(255, 255, 255, 0.06) 250deg,
+    rgba(255, 255, 255, 0.28) 305deg,
+    rgba(255, 255, 255, 0.95) 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: 0.85;
+  transition: opacity 260ms var(--ease);
+}
+.glass:hover .glass__rim { opacity: 1; }
+
+.glass__label {
+  position: relative !important;
+  inset: auto !important;
+  z-index: 4;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 0 14px rgba(0, 0, 0, 0.25);
+}
+
+.glass:focus-visible { outline: none; }
+.glass:focus-visible .glass__rim { opacity: 1; padding: 2.5px; }
+.glass:focus-visible { box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.28), 0 14px 34px -10px rgba(0, 0, 0, 0.55); }
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass__tint { background: rgba(30, 18, 22, 0.78) !important; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+  .glass__tint { background: rgba(30, 18, 22, 0.9) !important; }
+  .glass--tinted .glass__tint { background: #ad3457 !important; }
+}
+
+@media (forced-colors: active) {
+  .glass { border: 1px solid ButtonText; }
+}
+
+/* ---------- Mobile ---------- */
+@media (max-width: 639.98px) {
+  .hero__content { padding: 5rem 1.5rem; transform: none; }
+  .hero__tagline { white-space: normal; max-width: 30ch; text-wrap: balance; font-size: 1.15rem; margin-top: 1.25rem; }
+  .hero__ctas {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    max-width: 320px;
+    gap: 0.75rem;
+    margin-top: 2.5rem;
+  }
+  .glass { width: 100%; min-height: 54px; }
+  .glass--tinted { order: -1; }
+}
+
+/* ---------- Reduced motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .hero__letter { will-change: auto; }
+}
