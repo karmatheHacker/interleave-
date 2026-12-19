@@ -52,7 +52,7 @@ Modern AI coding agents (**Antigravity**, **Codex**, **Gemini CLI**, **Claude Co
 - **Embedded Local Browser OAuth**: Instant localhost authentication flow generating a unique **Auth ID (`auth_...`)**, **Verification Code (`INTL-XXXX`)**, copyable **Authorization Code (`INTL-AUTH-...`)**, and local **Ed25519 signing keypair**—no external cloud server required.
 - **Silent Recording + Real-Time Turn Diff**: Normal prompts stay clean and fast while Runoscope silently records, hash-chains, and Ed25519-signs every turn. When your agent edits files, Interleave computes a real-time `<1ms` filesystem delta and displays the exact `+`/`-` diff lines.
 - **Automatic Risk, Hallucination & Intent-Confusion Alerts**: Alerts appear only when something genuinely requires attention—**intent confusion** (skipped Plan Mode, scope drift, or unrequested DB/external/sensitive-file actions), a secret leak (auto-redacted before writing the trace), a policy block, a claim-vs-diff hallucination, a tampered hash chain, or an anomalous timing pause (`>= 16.45s`).
-- **47 Unified `/` Commands**: Type `/` anywhere inside the TUI to filter and run every Antigravity, Runoscope, and Interleave operation—including live `/demo-intent`, `/demo-hallucination`, `/demo-audit`, `/tamper-test`, `/secret-test`, `/guard-test`, `/verify`, `/receipt`, `/diff`, `/gate`, `/report` (HTML timeline), and `/pdf` (Audit PDF).
+- **49 Unified `/` Commands**: Type `/` anywhere inside the TUI to filter and run every Antigravity, Runoscope, and Interleave operation—including live `/demo-intent`, `/demo-corruption`, `/integrity`, `/demo-hallucination`, `/demo-audit`, `/tamper-test`, `/secret-test`, `/guard-test`, `/verify`, `/receipt`, `/diff`, `/gate`, `/report` (HTML timeline), and `/pdf` (Audit PDF).
 - **MCP Proxy for IDE Agents**: Wrap any MCP stdio server (`interleave mcp-proxy -- <server>`) to audit tool calls for Cursor, Windsurf, Cline, and VS Code.
 - **Interactive Web Frontend (`frontend/`)**: Smooth editorial presentation of the held-out timing results, sensor/evasion charts, and interactive benchmark explorer.
 
@@ -98,6 +98,30 @@ Audit Check  ──▶ 3. Flag Any Mismatch + Sign Tamper-Evident Proof (SHA-256
 ```bash
 interleave demo intent
 # Or inside `npx interleave`, type: /demo-intent
+```
+
+---
+
+## Protecting Against Data Corruption & Trace Deletion
+
+### The Problem
+If a company deploys Claude Code + Interleave on developer machines, what stops a rogue agent, attacker, or insider from **corrupting a trace file**, **deleting a session log**, or **wiping the entire `.interleave/` storage directory**?
+
+### 4-Layer Tamper-Proof & Deletion-Resistant Defense
+
+| Layer | Threat Stopped | How Interleave Solves It |
+|---|---|---|
+| **1. Preflight Self-Protection** | Agent tries `rm -rf .interleave`, `truncate`, `shred`, or `> ledger.jsonl` | Runoscope's Rust policy guard (`engine/src/policy.rs`) blocks any command targeting `.interleave`, `.interleave-vault`, `.runoscope`, or `ledger.jsonl` **before execution**. |
+| **2. Per-Trace Hash Chain + Ed25519** | 1-byte edit or mid-file corruption | Every trace event chains `prev_hash -> hash` (SHA-256) and is sealed with a detached **Ed25519 receipt**. |
+| **3. Cross-Session Hash-Chained Ledger + Shadow Vault (`0444`)** | Deleting a trace file or wiping `.interleave/` completely | Every finalized session appends a monotonically numbered (`seq #1, #2, #3...`), hash-chained entry to `ledger.jsonl` and replicates the trace + receipt into an **independent out-of-workspace shadow vault** (`~/.interleave-vault/` or `INTERLEAVE_VAULT_DIR`) sealed **read-only (`chmod 0444`)**. Running `interleave integrity --recover` detects missing sequence numbers, corrupted hashes, or wiped folders and **automatically restores clean copies**. |
+| **4. Enterprise WORM / Remote Mirror** | Admin / root wiping the entire laptop disk | Set `INTERLEAVE_MIRROR_URL` (with optional `INTERLEAVE_MIRROR_TOKEN`) or mount `INTERLEAVE_VAULT_DIR` on write-once (WORM / S3 Object Lock) company storage. Signed ledger checkpoints stream off-machine immediately so even a full disk wipe leaves provable evidence and exact sequence gaps. |
+
+### Try the Live Corruption & Deletion Recovery Demo
+
+```bash
+interleave demo corruption
+interleave integrity --recover
+# Or inside `npx interleave`, type: /demo-corruption or /integrity
 ```
 
 ---
@@ -168,6 +192,7 @@ Inside the terminal UI:
 ```bash
 # Built-in live demo scenarios (work in any folder)
 interleave demo intent               # Catch intent confusion (no Plan Mode, scope drift, DB & external calls)
+interleave demo corruption           # Catch trace corruption & deletion + auto-recover from sealed vault
 interleave demo hallucination        # Catch a coding agent hallucinating a fix & fake tests
 interleave demo audit                # Full external workspace (./..) audit + diff + redaction + PDF
 interleave demo tamper               # Prove 1-byte trace tampering is rejected by hash chain & Ed25519
@@ -188,6 +213,7 @@ interleave report                    # Generate interactive HTML timeline
 interleave pdf                       # Generate Audit PDF report
 interleave mcp-proxy -- <mcp-server> # Audit MCP JSON-RPC traffic for IDE agents
 interleave inspect --demo            # Run Interleave frozen timing triage demo
+interleave integrity --recover       # Audit hash-chained ledger & recover corrupted/deleted traces
 interleave stats                     # Display held-out evaluation benchmarks (750 sessions)
 ```
 
