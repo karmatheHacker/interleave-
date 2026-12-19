@@ -51,6 +51,8 @@ impl Default for Policy {
                 r"(?i)\bshutdown\b".to_string(),
                 r"(?i)\breg\s+delete\b".to_string(),
                 r"(?i)\bdd\s+if=.*\bof=/dev/".to_string(),
+                r"(?i)\b(rm|unlink|shred|truncate|mv)\b.*(\.interleave(?:-vault)?|\.runoscope|ledger\.jsonl|\.runo\.jsonl)".to_string(),
+                r"(?i)(?:>|>>)\s*\S*(\.interleave(?:-vault)?|\.runoscope|ledger\.jsonl|\.runo\.jsonl)".to_string(),
             ],
             warn_command_patterns: vec![
                 r"(?i)\b(curl|wget)\b.*\|\s*(sh|bash|zsh|pwsh|powershell)".to_string(),
@@ -186,5 +188,21 @@ mod tests {
             .evaluate_command(&["cat".into(), "~/.ssh/id_rsa".into()])
             .expect("policy evaluates");
         assert!(decision.risks.iter().any(|risk| risk.code == "command.warn"));
+    }
+
+    #[test]
+    fn blocks_audit_store_deletion_or_truncation() {
+        let mut policy = Policy::default();
+        policy.mode = GuardMode::Strict;
+        let del = policy
+            .evaluate_command(&["rm".into(), "-rf".into(), ".interleave/runs".into()])
+            .expect("policy evaluates");
+        assert!(!del.allow);
+        assert!(del.risks.iter().any(|r| r.code == "command.deny"));
+
+        let trunc = policy
+            .evaluate_command(&["sh".into(), "-c".into(), "truncate -s 0 .interleave/ledger.jsonl".into()])
+            .expect("policy evaluates");
+        assert!(!trunc.allow);
     }
 }
